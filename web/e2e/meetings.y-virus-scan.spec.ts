@@ -84,8 +84,8 @@ async function compose(page: Page, where: 'panel' | 'page') {
   // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
   await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
   await page.getByRole('button', { name: 'New email', exact: true }).click();
-  if (where === 'panel') await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible();
-  else await expect(page.getByRole('heading', { level: 1, name: 'New message' })).toBeVisible();
+  if (where === 'panel') await expect(page.getByRole('dialog', { name: 'New email' })).toBeVisible();
+  else await expect(page.getByRole('heading', { level: 1, name: 'New email' })).toBeVisible();
 }
 
 async function addRecipient(page: Page, address: string) {

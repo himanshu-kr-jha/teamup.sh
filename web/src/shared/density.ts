@@ -34,7 +34,29 @@ const listeners = new Set<() => void>();
 
 /** The density this person chose in this browser, Comfortable if they never did. */
 export function savedDensity(userId: string | undefined): Density {
-  return userId && read(personKey(userId)) === 'compact' ? 'compact' : 'comfortable';
+  if (!userId) return pending ?? 'comfortable';
+  return read(personKey(userId)) === 'compact' ? 'compact' : 'comfortable';
+}
+
+/** A choice made before the person was known (Settings opened while they load): kept for them once they are. */
+let pending: Density | null = null;
+
+/** Puts a choice on the page at once; saved for the person now, or as soon as they are known. */
+export function chooseDensity(userId: string | undefined, density: Density) {
+  if (userId) {
+    setDensity(userId, density);
+    return;
+  }
+  pending = density;
+  show(density);
+}
+
+/** Saves a choice made before the person was known, once they are. */
+export function adoptPendingDensity(userId: string | undefined) {
+  if (!userId || !pending) return;
+  const choice = pending;
+  pending = null;
+  setDensity(userId, choice);
 }
 
 function show(density: Density) {

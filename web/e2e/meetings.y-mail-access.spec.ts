@@ -216,6 +216,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     for (const name of ['New email', 'Reply', 'Reply all', 'Forward', 'Send', 'Archive', 'Delete', 'Mark handled']) {
       await expect(lena.page.getByRole('button', { name, exact: true }), `"${name}" is not offered while reading somebody's mail`).toHaveCount(0);
     }
+    await expect(lena.page.getByRole('button', { name: /^Reply to / }), 'no reply box while reading somebody\'s mail').toHaveCount(0);
     await shot(lena.page, 'laptop-light-conversation');
 
     // The audit list on the same screen shows the opening and the conversation read, newest first.

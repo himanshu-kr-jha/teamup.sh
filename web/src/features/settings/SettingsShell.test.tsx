@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import { cleanup, click, render } from '../feeds/testing';
+import { screenWidth } from '../drive/testing';
 import { SettingsActions, SettingsShell } from './SettingsShell';
 import type { SettingsAccess } from './sections';
 
@@ -44,6 +45,18 @@ describe('SettingsShell', () => {
     expect(link('Appearance').getAttribute('href')).toBe('/settings?tab=appearance');
   });
 
+  it('draws each section on a phone in a solid colour tile of its own, as the PhoneSettings board does', async () => {
+    await shell('organization', 'members');
+    const tile = (name: string) => link(name).querySelector('span')!.className;
+    expect(tile('Notifications')).toContain('bg-tile-red');
+    expect(tile('Notifications')).toContain('text-white');
+    expect(tile('Appearance')).toContain('bg-tile-slate');
+    expect(tile('Members')).toContain('bg-tile-teal');
+    expect(tile('Meeting notes')).toContain('bg-tile-violet');
+    // On a wider screen the list is plain again.
+    expect(tile('Notifications')).toContain('md:bg-transparent');
+  });
+
   it('marks the open section, and only that one, as the current page', async () => {
     await shell('organization', 'teams');
     expect(link('Teams').getAttribute('aria-current')).toBe('page');
@@ -81,6 +94,33 @@ describe('SettingsShell', () => {
     expect(document.querySelector('[data-settings-shell]')!.getAttribute('data-chosen')).toBe('true');
     const back = Array.from(document.querySelectorAll('a')).find((a) => a.textContent?.includes('All settings'))!;
     expect(back.getAttribute('href')).toBe('/settings');
+  });
+
+  it('on a phone, does not load the hidden section while the list is showing', async () => {
+    const real = window.matchMedia;
+    screenWidth(360);
+    try {
+      await shell('organization', null);
+      expect(document.body.textContent).not.toContain('section body');
+      cleanup();
+      await shell('organization', 'members');
+      expect(document.body.textContent).toContain('section body');
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+
+  it('says a section’s current value on its row of the phone list, as the PhoneSettings board has it', async () => {
+    await render(
+      <MemoryRouter>
+        <SettingsShell page="settings" tab={null} access={member} values={{ '/settings?tab=appearance': 'Dark' }}>
+          <p>section body</p>
+        </SettingsShell>
+      </MemoryRouter>
+    );
+    const row = links().find((a) => a.getAttribute('href') === '/settings?tab=appearance')!;
+    expect(row.querySelector('[data-testid="settings-value"]')?.textContent).toBe('Dark');
+    expect(row.querySelector('[data-testid="settings-value"]')?.className).toContain('md:hidden');
   });
 
   it('puts a section’s own buttons in the page header, beside its title', async () => {

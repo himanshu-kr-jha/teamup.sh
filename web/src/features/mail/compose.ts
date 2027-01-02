@@ -309,10 +309,10 @@ export function adoptAttachments<T extends { blobId?: string; name: string }>(
 }
 
 /** The title of a message being written, which is also the name of its panel and the heading of its page. */
-export function composeTitle(w: { inReplyTo?: string; forwardOf?: string }): 'New message' | 'Reply' | 'Forward' {
+export function composeTitle(w: { inReplyTo?: string; forwardOf?: string }): 'New email' | 'Reply' | 'Forward' {
   if (w.forwardOf) return 'Forward';
   if (w.inReplyTo) return 'Reply';
-  return 'New message';
+  return 'New email';
 }
 
 /** An address on the From line that the person may no longer send as. */

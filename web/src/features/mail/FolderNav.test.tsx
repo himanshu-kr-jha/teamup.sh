@@ -47,6 +47,12 @@ describe('the folder column', () => {
     expect(links(column()).slice(0, 6)).toEqual(['Inbox', 'Sent', 'Drafts', 'Archive', 'Spam', 'Trash']);
   });
 
+  it('draws Spam as the warning sign the boards use', async () => {
+    await at('/mail/me/inbox', <FolderNav box="me" boxes={[mine]} q="" onCompose={vi.fn()} />);
+    const spam = Array.from(column().querySelectorAll('a')).find((a) => (a.getAttribute('aria-label') ?? a.textContent?.trim())?.startsWith('Spam'))!;
+    expect(spam.querySelector('svg')?.getAttribute('class')).toContain('lucide-octagon-alert');
+  });
+
   it('marks the open folder as the current page', async () => {
     await at('/mail/me/sent', <FolderNav box="me" boxes={[mine]} q="" onCompose={() => undefined} />);
     const current = column().querySelectorAll('[aria-current="page"]');
@@ -113,6 +119,8 @@ describe('the phone folder picker', () => {
     await click(button);
     const panel = document.querySelector('nav[aria-label="Mail folders"]')!;
     expect(panel).not.toBeNull();
+    // The list behind it is dimmed while it is open.
+    expect(document.querySelector('[data-testid="phone-folders-dim"]')).not.toBeNull();
     expect(byText('a', 'My mail', panel)?.textContent).toContain('12');
     expect(byText('a', 'Orders', panel)?.textContent).toContain('4');
     expect(links(panel)).toContain('Sent');

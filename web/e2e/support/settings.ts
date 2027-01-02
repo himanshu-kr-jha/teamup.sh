@@ -34,3 +34,20 @@ export async function expectSection(page: Page, name: string) {
   await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
   if (await settingsNav(page).isVisible()) await expect(sectionLink(page, name)).toHaveAttribute('aria-current', 'page');
 }
+
+/**
+ * Moves to one of Organization, Mail's sub-pages without leaving the page: on a laptop they are
+ * links under Mail in the settings list (MailAdmin board), on a phone a row of tabs.
+ */
+export async function toMailSubPage(page: Page, name: string) {
+  const link = page.getByRole('list', { name: 'Mail sections' }).getByRole('link', { name, exact: true });
+  const tab = page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name, exact: true });
+  await expect(link.or(tab)).toBeVisible();
+  if (await link.isVisible()) {
+    await link.click();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+  } else {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  }
+}

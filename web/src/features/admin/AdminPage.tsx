@@ -38,7 +38,7 @@ import { SettingsActions, SettingsShell, useSettingsAccess } from '@/features/se
 import { SkeletonRows } from '@teamup/ui/skeleton';
 import { useMailOn } from '@/features/mail/useMailOn';
 import { EmptyState } from '@teamup/ui/empty-state';
-import { MemberRow } from './MemberRow';
+import { MEMBER_GRID, MemberRow } from './MemberRow';
 import { memberActions, type MemberAbilities, type MemberActionKey } from './memberActions';
 import { findSection, settingsGroups } from '@/features/settings/sections';
 import { Banner } from '@teamup/ui/banner';
@@ -353,7 +353,8 @@ function MembersTab({
       <div className="space-y-4">
         {users.length > 0 && (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:min-w-64">
+            {/* The search, the three filters and the count share one line on a laptop (Settings board). */}
+            <div className="relative min-w-0 flex-1 sm:min-w-48 lg:max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
                 ref={searchRef}
@@ -372,7 +373,7 @@ function MembersTab({
             <div className="flex gap-2">
               {teamNames.length > 0 && (
                 <Select value={filter.team || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, team: v === ANY ? '' : v }))}>
-                  <SelectTrigger className="w-full sm:w-44" aria-label="Team">
+                  <SelectTrigger className="w-full sm:w-auto" aria-label="Team">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -384,7 +385,7 @@ function MembersTab({
                 </Select>
               )}
               <Select value={filter.role || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, role: v === ANY ? '' : v }))}>
-                <SelectTrigger className="w-full sm:w-36" aria-label="Role">
+                <SelectTrigger className="w-full sm:w-auto" aria-label="Role">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -392,6 +393,20 @@ function MembersTab({
                   {roleNames.map((r) => (
                     <SelectItem key={r} value={r}>{r}</SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={filter.status || ANY}
+                onValueChange={(v) => setFilter((f) => ({ ...f, status: v === ANY ? '' : (v as MemberFilter['status']) }))}
+              >
+                <SelectTrigger className="w-full sm:w-auto" aria-label="Status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY}>Any status</SelectItem>
+                  <SelectItem value="Active">Active</SelectItem>
+                  <SelectItem value="Invited">Invited</SelectItem>
+                  <SelectItem value="Deactivated">Deactivated</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -412,7 +427,7 @@ function MembersTab({
             icon={<Search />}
             title={filter.query.trim() ? `No one matches “${filter.query.trim()}”` : 'No one matches these filters'}
             actions={
-              <Button variant="outline" onClick={() => setFilter({ query: '', team: '', role: '' })}>
+              <Button variant="outline" onClick={() => setFilter({ query: '', team: '', role: '', status: '' })}>
                 Clear the search
               </Button>
             }
@@ -422,11 +437,13 @@ function MembersTab({
           <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-border lg:bg-card">
             <div
               aria-hidden="true"
-              className="hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground lg:grid lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] lg:gap-4"
+              className={cn('hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground lg:grid lg:gap-4', MEMBER_GRID)}
             >
               <span>Name</span>
               <span>Roles</span>
               <span>Team</span>
+              <span>Joined</span>
+              <span>Status</span>
               <span />
             </div>
             <div role="list" aria-label="Members" className="space-y-3 lg:space-y-0 lg:divide-y lg:divide-border">

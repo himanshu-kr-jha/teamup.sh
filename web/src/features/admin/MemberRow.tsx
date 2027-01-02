@@ -11,9 +11,11 @@ import {
 } from '@teamup/ui/dropdown-menu';
 import { cn } from '@teamup/ui/cn';
 import { UserAvatar } from '@/shared/components/UserAvatar';
-import { EmailAddress } from '@/shared/components/EmailAddress';
 import { PresenceDot } from '@/features/presence/PresenceDot';
 import type { MemberAction, MemberActionKey } from './memberActions';
+import { joinedLabel, memberStatus } from './memberStatus';
+
+const STATUS_TONE = { success: 'success', warning: 'warning', neutral: 'secondary' } as const;
 
 export interface MemberRowMember {
   id: string;
@@ -24,7 +26,13 @@ export interface MemberRowMember {
   teams?: string[] | null;
   workAddress?: string | null;
   recoveryOnMail?: boolean;
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+  createdAt?: string;
 }
+
+/** The table's columns from lg up: name, roles, team, joined, status, menu. Shared with the header. */
+export const MEMBER_GRID = 'lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_6.5rem_2.25rem]';
 
 /**
  * One person on the Members list: a row of the table on a wide screen, a card
@@ -54,7 +62,8 @@ export function MemberRow({
       aria-label={u.name}
       className={cn(
         'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-xl border border-border bg-card p-4',
-        'lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] lg:items-center lg:gap-4 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-4 lg:py-3'
+        MEMBER_GRID,
+        'lg:items-center lg:gap-4 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-4 lg:py-3'
       )}
     >
       <div className="flex min-w-0 items-start gap-3 lg:items-center">
@@ -63,27 +72,28 @@ export function MemberRow({
           <PresenceDot status={status} className="absolute -bottom-0.5 -right-0.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="break-words font-semibold leading-snug">{u.name}</p>
-          {u.workAddress ? (
-            <>
-              <p className="break-anywhere text-small">
-                <span className="text-muted-foreground">Signs in with </span>
-                <EmailAddress value={u.workAddress} className="font-medium" testId="member-work-address" />
-              </p>
-              <p className="break-anywhere text-small text-muted-foreground">
-                Recovery email <EmailAddress value={u.email} />
-              </p>
-            </>
-          ) : (
-            <p className="break-anywhere text-small text-muted-foreground">
-              <EmailAddress value={u.email} />
-            </p>
-          )}
-          {u.jobTitle && (
-            <p className="break-words text-small text-muted-foreground" data-testid="member-job-title">
-              {u.jobTitle}
-            </p>
-          )}
+          <p className="break-words font-semibold leading-snug lg:truncate" title={u.name}>{u.name}</p>
+          {/* One line, as the Settings board draws it: the address they sign in with, then their company role. The
+              recovery email of somebody on a work address is its title. */}
+          <p
+            className="break-anywhere text-small text-muted-foreground lg:truncate lg:[overflow-wrap:normal]"
+            title={u.workAddress ? `Recovery email ${u.email}` : undefined}
+          >
+            {/* Plain text, not the address split at its @: on a laptop the line is cut at its end, never broken in two. */}
+            {u.workAddress ? (
+              <span title={u.workAddress} data-testid="member-work-address">
+                {u.workAddress}
+              </span>
+            ) : (
+              <span title={u.email}>{u.email}</span>
+            )}
+            {u.jobTitle && (
+              <>
+                {' \u00b7 '}
+                <span data-testid="member-job-title">{u.jobTitle}</span>
+              </>
+            )}
+          </p>
           {u.recoveryOnMail && (
             <p className="mt-1 text-caption text-warning-subtle-foreground" data-testid="member-recovery-on-mail">
               Their email is on TeamUp Mail, so password reset links would not reach them outside it.
@@ -93,7 +103,7 @@ export function MemberRow({
       </div>
 
       {/* On a phone the menu sits beside the name, top right of the card. */}
-      <div className="col-start-2 row-start-1 lg:col-start-4">
+      <div className="col-start-2 row-start-1 lg:col-start-6">
         {actions.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -149,6 +159,16 @@ export function MemberRow({
         ) : (
           <p className="text-muted-foreground">No team</p>
         )}
+      </div>
+
+      <p className="col-span-2 text-small text-muted-foreground lg:col-span-1 lg:col-start-4 lg:row-start-1 lg:text-foreground" data-testid="member-joined">
+        <span className="lg:sr-only">Joined </span>
+        {joinedLabel(u)}
+      </p>
+      <div className="col-span-2 lg:col-span-1 lg:col-start-5 lg:row-start-1">
+        <Badge variant={STATUS_TONE[memberStatus(u).tone]} data-testid="member-status">
+          {memberStatus(u).label}
+        </Badge>
       </div>
     </div>
   );

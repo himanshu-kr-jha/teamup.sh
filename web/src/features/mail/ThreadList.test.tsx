@@ -62,3 +62,127 @@ describe('the conversation list', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a row on a laptop (MailMain board)', () => {
+  const item = {
+    id: 't1',
+    subject: 'Release notes',
+    from: [{ name: 'Mia Kapoor', address: 'mia@outside.test' }],
+    snippet: 'Final draft',
+    receivedAt: new Date().toISOString(),
+    unread: true,
+    hasAttachments: false,
+    count: 1,
+  };
+  it('offers Archive, Move to trash and Mark read beside the row, outside its link', async () => {
+    const onArchive = vi.fn();
+    const onTrash = vi.fn();
+    const onMark = vi.fn();
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[item]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={onArchive}
+          onTrash={onTrash}
+          onMark={onMark}
+        />
+      </MemoryRouter>
+    );
+    const tools = document.querySelector('[role="group"][aria-label="Actions for Release notes"]')!;
+    expect(tools).not.toBeNull();
+    expect(tools.closest('a')).toBeNull();
+    const button = (name: string) => Array.from(tools.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === name)!;
+    expect(button('Archive').getAttribute('title')).toBe('Archive · E');
+    expect(button('Move to trash').getAttribute('title')).toBe('Move to trash · #');
+    expect(button('Mark read').getAttribute('title')).toBe('Mark read · Shift+I');
+    await click(button('Archive'));
+    expect(onArchive).toHaveBeenCalledWith('t1');
+    await click(button('Move to trash'));
+    expect(onTrash).toHaveBeenCalledWith('t1');
+    await click(button('Mark read'));
+    expect(onMark).toHaveBeenCalledWith('t1', true);
+  });
+});
+
+describe('the subject line (MailMain and PhoneMail boards)', () => {
+  it('runs the subject and the start of the mail on as one line on a laptop, cut once at its end, with the clip outside it', async () => {
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[{ id: 't2', subject: 'Release notes', from: [{ name: 'Mia Kapoor', address: 'mia@outside.test' }], snippet: 'Final draft', receivedAt: new Date().toISOString(), unread: true, hasAttachments: true, count: 1 }]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={() => undefined}
+        />
+      </MemoryRouter>
+    );
+    const line = document.querySelector('[data-testid="mail-row-line"]')!;
+    expect(line.textContent).toContain('Release notes');
+    expect(line.textContent).toContain('Final draft');
+    // One cut for both on a laptop, none that holds the subject to part of the row.
+    expect(line.className).toContain('lg:truncate');
+    expect(line.innerHTML).not.toContain('max-w-[70%]');
+    // The snippet is written once, so it is read once.
+    expect(document.body.textContent!.split('Final draft').length - 1).toBe(1);
+    expect(line.querySelector('svg')).toBeNull();
+  });
+});
+
+describe('choosing several rows (MailMain board)', () => {
+  it('has a box to choose each row, outside its link, that says whose it is', async () => {
+    const onSelect = vi.fn();
+    const item = {
+      id: 't9',
+      subject: 'Statement',
+      from: [{ name: 'Bank of Kolkata', address: 'alerts@bank.test' }],
+      snippet: '',
+      receivedAt: new Date().toISOString(),
+      unread: false,
+      hasAttachments: false,
+      count: 1,
+    };
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[item]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={() => undefined}
+          selected={new Set()}
+          onSelect={onSelect}
+        />
+      </MemoryRouter>
+    );
+    const box = document.querySelector('input[type="checkbox"][aria-label="Select Bank of Kolkata"]') as HTMLInputElement;
+    expect(box).not.toBeNull();
+    expect(box.closest('a')).toBeNull();
+    await click(box);
+    expect(onSelect).toHaveBeenCalledWith('t9');
+  });
+});

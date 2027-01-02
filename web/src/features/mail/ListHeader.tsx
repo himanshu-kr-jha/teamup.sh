@@ -1,3 +1,5 @@
+import { Check, MailCheck } from 'lucide-react';
+import { IconButton } from '@teamup/ui/button';
 import { folderLabel, type FolderKey } from './list';
 import type { MailBox } from './readApi';
 import { bareName, firstName } from './access';
@@ -24,7 +26,25 @@ function subline(box: MailBox | undefined, folder: FolderKey, phone: boolean): s
  * beside how much is unread; on a phone the name is the folder picker, with the
  * address and the unread count under it (PhoneMail board).
  */
-export function ListHeader({ box, boxes, folder, q }: { box: MailBox | undefined; boxes: MailBox[]; folder: FolderKey; q: string }) {
+export function ListHeader({
+  box,
+  boxes,
+  folder,
+  q,
+  onMarkAllRead,
+  onSelectAll,
+  allSelected,
+}: {
+  /** Chooses every listed conversation, or none again. */
+  onSelectAll?: () => void;
+  allSelected?: boolean;
+  box: MailBox | undefined;
+  boxes: MailBox[];
+  folder: FolderKey;
+  q: string;
+  /** Marks every listed conversation read; absent where nothing may be changed. */
+  onMarkAllRead?: () => void;
+}) {
   const title = folderLabel(folder, box?.otherFolders);
   const laptop = subline(box, folder, false);
   const phone = subline(box, folder, true);
@@ -35,7 +55,23 @@ export function ListHeader({ box, boxes, folder, q }: { box: MailBox | undefined
         <h1 className="min-w-0 truncate text-section font-bold" title={title}>
           {title}
         </h1>
-        {laptop && <span className="min-w-0 flex-1 basis-0 truncate text-small text-muted-foreground">{laptop}</span>}
+        <span className="min-w-0 flex-1 basis-0 truncate text-small text-muted-foreground">{laptop}</span>
+        {onSelectAll && (
+          <IconButton
+            label={allSelected ? 'Clear the choice' : 'Select all'}
+            variant={allSelected ? 'secondary' : 'ghost'}
+            size="sm"
+            className="shrink-0 self-center text-muted-foreground"
+            onClick={onSelectAll}
+          >
+            <Check aria-hidden="true" />
+          </IconButton>
+        )}
+        {onMarkAllRead && (
+          <IconButton label="Mark all read" size="sm" className="shrink-0 self-center text-muted-foreground" onClick={onMarkAllRead}>
+            <MailCheck aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
       <div data-testid="phone-list-title" className="min-w-0 lg:hidden">
         <h1 className="flex min-w-0">{box && <PhoneFolderPicker box={box.id} boxes={boxes} folder={folder} q={q} />}</h1>

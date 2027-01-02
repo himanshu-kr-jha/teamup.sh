@@ -34,10 +34,18 @@ async function openMore() {
 afterEach(cleanup);
 
 describe('ActionBar', () => {
-  it('names the Inbox actions in one bar: Archive, Move to trash, Report spam, Mark unread and More', async () => {
+  it('names the Inbox actions in one bar: Archive, Move to trash, Report spam, Mark unread, Make a task, Share to chat and More', async () => {
     await render(<ActionBar folder="inbox" actions={actions()} />);
     expect(document.querySelector('[role="toolbar"]')?.getAttribute('aria-label')).toBe('Conversation actions');
-    expect(names()).toEqual(['Archive', 'Move to trash', 'Report spam', 'Mark unread', 'More']);
+    expect(names()).toEqual(['Archive', 'Move to trash', 'Report spam', 'Mark unread', 'Make a task', 'Share to chat', 'More']);
+  });
+
+  it('draws Spam as the board warning sign and says the keys of Archive and Move to trash in their titles', async () => {
+    await render(<ActionBar folder="inbox" actions={actions()} />);
+    const spam = document.querySelector('button[aria-label="Report spam"]')!;
+    expect(spam.querySelector('svg')?.getAttribute('class')).toContain('lucide-octagon-alert');
+    expect(document.querySelector('button[aria-label="Archive"]')?.getAttribute('title')).toBe('Archive · E');
+    expect(document.querySelector('button[aria-label="Move to trash"]')?.getAttribute('title')).toBe('Move to trash · #');
   });
 
   it('offers Not spam in Spam, and no spam button in Sent or Drafts', async () => {

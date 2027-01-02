@@ -5,7 +5,7 @@ import { layoutProblems } from './support/layout';
 import { MAIL_HOST, ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink, expectSection } from './support/settings';
+import { sectionLink, expectSection, toMailSubPage } from './support/settings';
 
 // TeamUp Mail, stage 2: mailboxes, addresses and mail apps (.scratch/mail/spec.md
 // section 2, criteria MB-17 to MB-21). The test ids, labels and words are in
@@ -39,9 +39,7 @@ async function openMail(page: Page, sub: 'mailboxes' | 'domains' = 'mailboxes') 
 
 /** Moves to another of Organization, Mail's sub-pages without leaving the page. */
 async function toSubPage(page: Page, name: 'Domains' | 'Mailboxes') {
-  const tab = page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name, exact: true });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await toMailSubPage(page, name);
 }
 
 async function openSettingsMail(page: Page) {

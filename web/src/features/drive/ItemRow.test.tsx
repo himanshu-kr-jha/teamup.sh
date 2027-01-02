@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ItemRow, ListHeader, type RowActions } from './ItemRow';
+import { ItemCard, ItemRow, ListHeader, type RowActions } from './ItemRow';
+import { useAuthStore } from '@/shared/store/authStore';
 import { byName, cleanup, click, driveItem, names, openMenu, render, screenWidth } from './testing';
 
 // A row of Drive's table and the table's header (ticket 11): today's actions,
@@ -34,6 +36,34 @@ describe('ItemRow on a laptop', () => {
     const cells = Array.from(host.querySelectorAll('[role="gridcell"]')).map((c) => c.textContent?.trim());
     expect(cells).toContain('Alice Archer');
     expect(cells).toContain('412 KB');
+  });
+
+  it('lines the size up on the left under its heading, as the Drive board draws it', async () => {
+    const host = await render(
+      <div role="grid">
+        <ListHeader />
+        <ItemRow item={driveItem({ ownerName: 'Alice Archer' })} actions={everything()} />
+      </div>
+    );
+    const size = Array.from(host.querySelectorAll('[role="gridcell"]')).find((c) => c.textContent?.trim() === '412 KB')!;
+    expect(size.className).toContain('text-left');
+    expect(size.className).not.toContain('text-right');
+    const heading = Array.from(host.querySelectorAll('[role="columnheader"]')).find((c) => c.textContent?.trim().startsWith('Size'))!;
+    expect(heading.className).not.toContain('justify-end');
+  });
+
+  it('says You for what the person owns, and when it changed in full, as the board draws it', async () => {
+    useAuthStore.setState({ user: { ...(useAuthStore.getState().user ?? ({} as never)), id: 'me', name: 'Asha Patel' } as never });
+    const today = new Date();
+    today.setHours(10, 40, 0, 0);
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ ownerName: 'Asha Patel', role: 'owner', updatedAt: today.toISOString() })} actions={everything()} />
+      </div>
+    );
+    const cells = Array.from(host.querySelectorAll('[role="gridcell"]')).map((c) => c.textContent?.trim());
+    expect(cells).toContain('You');
+    expect(cells).toContain('Today, 10:40');
   });
 
   it("offers today's actions in the menu, in the boards' order", async () => {
@@ -96,16 +126,23 @@ describe('ItemRow on a phone', () => {
 });
 
 describe('ListHeader', () => {
+  it('gives every cell of the header row the column header role', async () => {
+    const host = await render(<ListHeader allSelected={false} onSelectAll={vi.fn()} />);
+    const row = host.querySelector('[role="row"]')!;
+    const roles = Array.from(row.children).map((c) => c.getAttribute('role'));
+    expect(roles.every((r) => r === 'columnheader')).toBe(true);
+  });
+
   it('names the columns for screen readers', async () => {
     const host = await render(<ListHeader />);
-    expect(names('columnheader', host)).toEqual(['Name', 'Owner', 'Modified', 'Size']);
+    expect(names('columnheader', host).filter(Boolean)).toEqual(['Name', 'Owner', 'Modified', 'Size', 'Actions']);
   });
 
   it('sorts by a column when it is pressed, and says how it is sorted', async () => {
     const onSort = vi.fn();
     const host = await render(<ListHeader sort="name-asc" onSort={onSort} />);
     const headers = Array.from(host.querySelectorAll('[role="columnheader"]'));
-    expect(headers.map((h) => h.getAttribute('aria-sort'))).toEqual(['ascending', null, 'none', 'none']);
+    expect(headers.map((h) => h.getAttribute('aria-sort'))).toEqual([null, 'ascending', null, 'none', 'none', null]);
     await click(byName('button', 'Size', host));
     expect(onSort).toHaveBeenCalledWith('size-desc');
     await click(byName('button', 'Name', host));
@@ -126,5 +163,49 @@ describe('ListHeader', () => {
     const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(box.indeterminate).toBe(true);
     expect(box.getAttribute('aria-checked')).toBe('mixed');
+  });
+});
+
+describe('ItemCard, the grid view (Drive board)', () => {
+  beforeEach(() => screenWidth(1280));
+
+  it('shows the file as a tile with its name and facts, chooses it on a click and offers the same menu', async () => {
+    const actions = everything();
+    const onSelect = vi.fn();
+    const host = await render(
+      <div role="list">
+        <ItemCard item={driveItem({ name: 'Release notes 2.14.pdf' })} actions={actions} onSelect={onSelect} />
+      </div>
+    );
+    const card = host.querySelector('[data-testid="drive-card"]')!;
+    expect(card.textContent).toContain('Release notes 2.14.pdf');
+    expect(card.textContent).toContain('412 KB');
+    await click(byName('button', 'Select Release notes 2.14.pdf', host));
+    expect(onSelect).toHaveBeenCalled();
+    await openMenu(byName('button', 'More actions for Release notes 2.14.pdf', host));
+    expect(names('menuitem')).toEqual(ORDER);
+  });
+});
+
+describe('the row from the keyboard and a right click (Drive board)', () => {
+  beforeEach(() => screenWidth(1280));
+
+  it('previews a file on Space, and a right click opens the same menu as ⋯', async () => {
+    const actions = everything();
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ name: 'Release notes 2.14.pdf' })} actions={actions} />
+      </div>
+    );
+    const row = host.querySelector('[data-testid="drive-row"]') as HTMLElement;
+    await act(async () => {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(names('menuitem')).toEqual(ORDER);
   });
 });

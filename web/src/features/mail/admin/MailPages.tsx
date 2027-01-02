@@ -1,5 +1,10 @@
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { ChevronRight } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useSettingsSubNav } from '@/features/settings/SettingsShell';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { cn } from '@/shared/utils/cn';
 import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
 import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
 
@@ -32,6 +37,9 @@ export function chosenPage(asked: string | null, keys: MailPageKey[]): MailPageK
  */
 export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
   const [params, setParams] = useSearchParams();
+  const subNav = useSettingsSubNav();
+  // On a laptop the pages are listed under Mail in the settings list (MailAdmin board); on a phone, as tabs.
+  const laptop = useMediaQuery('(min-width: 768px)') && !!subNav;
   const there = pages.filter((p): p is MailPage => !!p);
   const value = chosenPage(params.get('mail'), there.map((p) => p.key));
   if (!value) return null;
@@ -44,9 +52,37 @@ export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
       },
       { replace: true }
     );
+  const hrefOf = (key: string) => {
+    const out = new URLSearchParams(params);
+    out.set('mail', key);
+    return `?${out.toString()}`;
+  };
   return (
     <Tabs value={value} onValueChange={choose} className="min-w-0">
-      <ScrollTabsList value={value} aria-label="Mail sections">
+      {laptop &&
+        subNav &&
+        createPortal(
+          <ul aria-label="Mail sections" className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-border pl-2">
+            {there.map((p) => (
+              <li key={p.key}>
+                <Link
+                  to={hrefOf(p.key)}
+                  replace
+                  aria-current={p.key === value ? 'page' : undefined}
+                  className={cn(
+                    'flex min-h-8 items-center rounded-md px-3 text-small text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-accent-foreground',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    p.key === value && 'bg-accent font-semibold text-foreground'
+                  )}
+                >
+                  {MAIL_PAGES[p.key].title}
+                </Link>
+              </li>
+            ))}
+          </ul>,
+          subNav
+        )}
+      <ScrollTabsList value={value} aria-label="Mail sections" wrapperClassName={laptop ? 'hidden' : undefined}>
         {there.map((p) => (
           <TabsTrigger key={p.key} value={p.key}>
             {MAIL_PAGES[p.key].title}
@@ -54,8 +90,8 @@ export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
         ))}
       </ScrollTabsList>
       {there.map((p) => (
-        <TabsContent key={p.key} value={p.key} className="mt-4 space-y-6 focus-visible:ring-0 focus-visible:ring-offset-0">
-          <header className="space-y-1">
+        <TabsContent key={p.key} value={p.key} className="mt-4 space-y-6 data-[state=inactive]:hidden focus-visible:ring-0 focus-visible:ring-offset-0">
+          <header className="space-y-1" data-own-heading={subNav ? '' : undefined}>
             <p className="text-caption text-muted-foreground">
               Mail / <span className="text-foreground">{MAIL_PAGES[p.key].title}</span>
             </p>
@@ -63,6 +99,31 @@ export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
             <p className="max-w-prose text-small text-muted-foreground">{MAIL_PAGES[p.key].about}</p>
           </header>
           {p.content}
+          {p.key === 'domains' && there.length > 1 && (
+            <section aria-label="The rest of Mail" className="space-y-3 pt-2">
+              <h3 className="text-small font-semibold text-muted-foreground" aria-hidden="true">
+                The rest of Mail
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {there
+                  .filter((o) => o.key !== 'domains')
+                  .map((o) => (
+                    <Link
+                      key={o.key}
+                      to={hrefOf(o.key)}
+                      replace
+                      className="group flex min-w-0 items-start gap-2 rounded-xl border border-border bg-card p-4 transition-colors duration-fast hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <h3 className="text-body font-semibold">{MAIL_PAGES[o.key].title}</h3>
+                        <span className="mt-0.5 block text-small text-muted-foreground">{MAIL_PAGES[o.key].about}</span>
+                      </span>
+                      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          )}
         </TabsContent>
       ))}
     </Tabs>

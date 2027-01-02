@@ -30,3 +30,17 @@ describe('DensityChoice', () => {
     expect(document.documentElement.dataset.density).toBeUndefined();
   });
 });
+
+describe('DensityChoice before the person is known', () => {
+  it('acts on a click at once, and keeps it for the person once they are known', async () => {
+    const host = await render(<DensityChoice userId={undefined} />);
+    await click(radio('Compact'));
+    expect(document.documentElement.dataset.density).toBe('compact');
+    expect(radio('Compact').getAttribute('aria-checked')).toBe('true');
+    cleanup();
+    void host;
+    await render(<DensityChoice userId="u2" />);
+    expect(localStorage.getItem('density:u2')).toBe('compact');
+    expect(radio('Compact').getAttribute('aria-checked')).toBe('true');
+  });
+});

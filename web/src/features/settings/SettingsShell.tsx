@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@teamup/ui/cn';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useOrganizationAccess } from '@/features/layout/useOrganizationAccess';
@@ -33,6 +34,17 @@ export function useSettingsAccess(): SettingsAccess {
 }
 
 const ActionsSlot = createContext<HTMLElement | null>(null);
+const SubNavSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * A section's own pages (Mail's Domains, Mailboxes, ...), listed in the
+ * settings list under the open section on a laptop (MailAdmin board), though
+ * the section renders them. Null where there is no room for them: the caller
+ * then shows its own way between the pages.
+ */
+export function useSettingsSubNav(): HTMLElement | null {
+  return useContext(SubNavSlot);
+}
 
 /**
  * A section's own buttons (Add member, New team), shown in the page header
@@ -42,6 +54,31 @@ export function SettingsActions({ children }: { children: ReactNode }) {
   const slot = useContext(ActionsSlot);
   return slot ? createPortal(children, slot) : null;
 }
+
+/** Each section's solid tile on a phone, in the PhoneSettings board's colours. */
+const TILES: Record<string, string> = {
+  'settings:notifications': 'bg-tile-red',
+  'settings:security': 'bg-tile-blue',
+  'settings:appearance': 'bg-tile-slate',
+  'settings:storage': 'bg-tile-amber',
+  'settings:mail': 'bg-tile-sky',
+  'settings:api-keys': 'bg-tile-ink',
+  'organization:members': 'bg-tile-teal',
+  'organization:roles': 'bg-tile-orange',
+  'organization:teams': 'bg-tile-orange',
+  'organization:projects': 'bg-tile-sky',
+  'organization:leave': 'bg-tile-sky',
+  'organization:calls': 'bg-tile-green',
+  'organization:notes': 'bg-tile-violet',
+  'organization:appearance': 'bg-tile-slate',
+  'organization:email': 'bg-tile-blue',
+  'organization:storage': 'bg-tile-amber',
+  'organization:mail': 'bg-tile-sky',
+  'organization:integrations': 'bg-tile-indigo',
+  'organization:feeds': 'bg-tile-indigo',
+  'organization:api-keys': 'bg-tile-ink',
+  'organization:system': 'bg-tile-pine',
+};
 
 /**
  * Settings and Organization: a grouped list on the left and one section on
@@ -54,8 +91,11 @@ export function SettingsShell({
   access,
   user,
   description,
+  values,
   children,
 }: {
+  /** What a section is set to, by its link, said on its row of the phone list (PhoneSettings board). */
+  values?: Partial<Record<string, string>>;
   page: SettingsPageId;
   /** The ?tab= asked for, or null for none. */
   tab: string | null;
@@ -70,6 +110,10 @@ export function SettingsShell({
   const chosen = findSection(groups, page, tab);
   const current = chosen ?? groups.flatMap((g) => g.items).find((s) => s.page === page)!;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [subSlot, setSubSlot] = useState<HTMLElement | null>(null);
+  // On a phone with the list showing, the section is out of sight: it is not drawn, so it asks the server nothing.
+  const wide = useMediaQuery('(min-width: 768px)');
+  const drawSection = !!chosen || wide;
   const titleId = useId();
   // The chosen section's link stays in sight in a long list, as when a link lands on System health.
   const currentLink = useRef<HTMLAnchorElement>(null);
@@ -152,16 +196,23 @@ export function SettingsShell({
                         >
                           <span
                             className={cn(
-                              'grid size-8 shrink-0 place-items-center rounded-lg bg-primary-subtle text-primary-subtle-foreground',
-                              'md:size-4 md:rounded-none md:bg-transparent',
+                              'grid size-8 shrink-0 place-items-center rounded-lg text-white',
+                              TILES[`${item.page}:${item.tab}`] ?? 'bg-primary',
+                              'md:size-4 md:rounded-none md:bg-transparent md:text-current',
                               !on && 'md:text-muted-foreground'
                             )}
                           >
                             <Icon className="size-4" aria-hidden="true" />
                           </span>
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          {values?.[item.to] && (
+                            <span data-testid="settings-value" className="max-w-[45%] truncate text-small text-muted-foreground md:hidden">
+                              {values[item.to]}
+                            </span>
+                          )}
                           <ChevronRight className="size-4 shrink-0 text-muted-foreground md:hidden" aria-hidden="true" />
                         </Link>
+                        {on && <div ref={setSubSlot} data-testid="settings-subnav" className="hidden empty:hidden md:block" />}
                       </li>
                     );
                   })}
@@ -183,14 +234,17 @@ export function SettingsShell({
             <ChevronLeft className="size-4" aria-hidden="true" />
             All settings
           </Link>
-          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          {/* A section that draws its own page heading under a sub-list here (Mail for everyone) keeps this one for screen readers only. */}
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:[&:has(~*_[data-own-heading])]:sr-only">
             <div className="min-w-0 flex-1 basis-64">
               <h1 ref={title} id={titleId} tabIndex={-1} className="break-words text-page font-semibold focus:outline-none">{current.label}</h1>
               <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>
             </div>
             <div ref={setSlot} className="flex flex-wrap items-center gap-2 empty:hidden" />
           </header>
-          <ActionsSlot.Provider value={slot}>{children}</ActionsSlot.Provider>
+          <ActionsSlot.Provider value={slot}>
+            <SubNavSlot.Provider value={subSlot}>{drawSection && children}</SubNavSlot.Provider>
+          </ActionsSlot.Provider>
         </section>
       </div>
     </div>

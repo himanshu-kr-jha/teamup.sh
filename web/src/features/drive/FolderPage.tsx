@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
+import { ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LayoutGrid, List, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -19,9 +19,9 @@ import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshD
 import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
 import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
-import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
+import { SORTS, loadLayout, sortShort, loadSort, saveLayout, saveSort, sortItems, type DriveLayout, type DriveSort } from './find';
 import { DetailsPanel } from './DetailsPanel';
-import { ItemRow, ListHeader } from './ItemRow';
+import { ItemCard, ItemRow, ListHeader } from './ItemRow';
 import { countLabel } from './look';
 import { NewMenu, useDriveNew } from './NewMenu';
 import { DriveEmpty, ListSkeleton, LoadError } from './states';
@@ -166,6 +166,13 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const { download, element: downloadWarning } = useDriveDownload();
   // Folder upload is for a laptop: phone browsers cannot choose a folder.
   const laptop = useMediaQuery('(min-width: 1024px)');
+  // The table or a grid of tiles, on a laptop (Drive board); a phone keeps its list.
+  const [layout, setLayoutState] = useState<DriveLayout>(() => loadLayout(localStore()));
+  const setLayout = (next: DriveLayout) => {
+    setLayoutState(next);
+    saveLayout(localStore(), next);
+  };
+  const grid = laptop && layout === 'grid';
   const setSection = useDriveSection((s) => s.set);
 
   const spaces = useSpaces();
@@ -496,7 +503,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   const isParent = i === crumbs.length - 2;
                   return last ? (
                     <li key={crumb.id} className="flex min-w-0 items-center gap-2">
-                      <h1 aria-current="page" className="min-w-0 truncate text-section font-semibold lg:text-page" title={crumb.name}>
+                      <h1 aria-current="page" className="min-w-0 truncate text-section font-semibold" title={crumb.name}>
                         {crumb.name}
                       </h1>
                       {view && !canEdit && <ViewOnly />}
@@ -506,7 +513,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       <Link
                         to={crumbHref(crumb.id)}
                         className={cn(
-                          'truncate rounded-sm text-caption text-muted-foreground hover:text-foreground hover:underline lg:max-w-[16rem] lg:text-page',
+                          'truncate rounded-sm text-caption text-muted-foreground hover:text-foreground hover:underline lg:max-w-[16rem] lg:text-section',
                           moveTarget === crumb.id && 'bg-primary-subtle text-foreground ring-2 ring-primary'
                         )}
                         title={crumb.name}
@@ -514,7 +521,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       >
                         {crumb.name}
                       </Link>
-                      <span aria-hidden="true" className="hidden text-page text-muted-foreground lg:inline">
+                      <span aria-hidden="true" className="hidden text-section text-muted-foreground lg:inline">
                         /
                       </span>
                     </li>
@@ -524,7 +531,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             </nav>
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <h1 className="min-w-0 truncate text-section font-semibold lg:text-page" title={folder?.name}>
+              <h1 className="min-w-0 truncate text-section font-semibold" title={folder?.name}>
                 {missing ? ' ' : title}
               </h1>
               {view && !canEdit && <ViewOnly />}
@@ -537,6 +544,23 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
               <UserPlus aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
             </Button>
+          )}
+          {/* Share this folder, beside its name (Drive board): a folder inside a space, by somebody who may change it. */}
+          {view && laptop && folder && crumbs.length > 1 && canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setSharing(folder)}>
+              <UserPlus aria-hidden="true" />
+              Share
+            </Button>
+          )}
+          {view && laptop && (
+            <div role="group" aria-label="View" className="flex items-center rounded-lg bg-muted p-0.5">
+              <IconButton label="List" size="sm" variant={layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={layout === 'list'} className={cn(layout === 'list' && 'bg-background shadow-raised')} onClick={() => setLayout('list')}>
+                <List aria-hidden="true" />
+              </IconButton>
+              <IconButton label="Grid" size="sm" variant={layout === 'grid' ? 'secondary' : 'ghost'} aria-pressed={layout === 'grid'} className={cn(layout === 'grid' && 'bg-background shadow-raised')} onClick={() => setLayout('grid')}>
+                <LayoutGrid aria-hidden="true" />
+              </IconButton>
+            </div>
           )}
           {view && !alone && laptop && (
             <IconButton
@@ -595,13 +619,16 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       {/* Below a laptop the table's header is not shown: the sort and the count stand above the cards. */}
       {view && !missing && !failed && !alone && items.length > 0 && (
         <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 lg:hidden">
-          <label className="relative -ml-2 flex items-center">
-            <ArrowUpDown className="pointer-events-none absolute left-2 size-4 text-muted-foreground" aria-hidden="true" />
+          {/* The board's "Name ↑": the short words show, and the menu under them says each sort in full. */}
+          <label className="relative -ml-2 flex h-11 items-center rounded-md px-2 text-small font-semibold text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground">
+            <span aria-hidden="true" data-testid="drive-sort-short">
+              {sortShort(sort)}
+            </span>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as DriveSort)}
               aria-label="Sort by"
-              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pl-8 pr-2 text-body font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
             >
               {SORTS.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -670,6 +697,28 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   ) : undefined
                 }
               />
+            ) : grid ? (
+              <div role="list" aria-label={folder?.name ?? 'Files'} className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 p-4 lg:px-6">
+                {items.map((item) => (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    selected={selected.has(item.id)}
+                    onSelect={(e) => select(item, e)}
+                    current={detailsShown && detailsItem?.id === item.id}
+                    actions={{
+                      onOpen: () => openThing(item),
+                      onShare: canChange(item.role) ? () => setSharing(item) : undefined,
+                      onRename: canChange(item.role) ? () => setOpen({ kind: 'rename', item }) : undefined,
+                      onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
+                      onDownload: () => void download([item]),
+                      onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                      onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
+                      onDetails: () => detailsOf(item),
+                    }}
+                  />
+                ))}
+              </div>
             ) : (
               <div
                 role="grid"
@@ -710,6 +759,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   />
                 ))}
               </div>
+            )}
+            {/* What the keyboard and mouse can do here, under the list on a laptop (Drive board). */}
+            {laptop && !grid && items.length > 0 && (
+              <p data-testid="drive-hint" className="px-6 py-3 text-caption text-muted-foreground">
+                Right-click any row for the same menu as ⋯ · Space to preview{canEdit ? ' · Drag onto a folder or the path to move' : ''}
+              </p>
             )}
           </div>
         )}

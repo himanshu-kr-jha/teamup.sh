@@ -68,6 +68,10 @@ export default {
           time: token('call-time'),
           chip: token('call-chip'),
         },
+        tint: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [n, token(`tint-${n}`)])),
+        tile: Object.fromEntries(
+          ['red', 'blue', 'slate', 'amber', 'sky', 'ink', 'teal', 'orange', 'green', 'violet', 'indigo', 'pine'].map((n) => [n, token(`tile-${n}`)])
+        ),
       },
       fontFamily: {
         sans: [

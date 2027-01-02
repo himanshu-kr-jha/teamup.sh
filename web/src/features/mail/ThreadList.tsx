@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, CloudOff, Inbox, LoaderCircle, Paperclip, RefreshCw, SearchX } from 'lucide-react';
+import { Archive, CloudOff, Inbox, LoaderCircle, Mail, MailOpen, Paperclip, RefreshCw, SearchX, Trash } from 'lucide-react';
 import { EmptyState } from '@teamup/ui/empty-state';
 import { Skeleton, useDelayedFlag } from '@teamup/ui/skeleton';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import {
   attachmentNote,
@@ -31,7 +31,20 @@ const SWIPE_MIN_PX = 72;
  * drag follows the finger; letting go past the line archives, anywhere short
  * of it springs back. Vertical scrolling is left to the browser.
  */
-function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; enabled: boolean; children: ReactNode }) {
+function SwipeRow({
+  onArchive,
+  onMark,
+  unread,
+  enabled,
+  children,
+}: {
+  onArchive: () => void;
+  /** Pulled to the right: marks it read, or unread again (PhoneMail board). */
+  onMark?: () => void;
+  unread: boolean;
+  enabled: boolean;
+  children: ReactNode;
+}) {
   const [dx, setDx] = useState(0);
   const [away, setAway] = useState(false);
   const start = useRef<{ x: number; y: number; id: number; locked: boolean } | null>(null);
@@ -58,7 +71,7 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     }
     moved.current = true;
-    setDx(Math.min(0, mx));
+    setDx(onMark ? mx : Math.min(0, mx));
   };
   const up = (e: ReactPointerEvent) => {
     const s = start.current;
@@ -69,6 +82,10 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
       setAway(true);
       setDx(-width);
       window.setTimeout(onArchive, 160);
+    } else if (onMark && dx >= Math.max(SWIPE_MIN_PX, width * SWIPE_SHARE)) {
+      // Marking keeps the row: it springs back, drawn read (or unread) again.
+      setDx(0);
+      onMark();
     } else {
       setDx(0);
     }
@@ -80,6 +97,12 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
         <div className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-success px-6 text-success-foreground" aria-hidden="true">
           <Archive className="mr-2 h-5 w-5" />
           <span className="text-small font-semibold">Archive</span>
+        </div>
+      )}
+      {dx > 0 && (
+        <div className="absolute inset-y-0 left-0 flex w-full items-center justify-start bg-primary px-6 text-primary-foreground" aria-hidden="true">
+          {unread ? <MailOpen className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
+          <span className="text-small font-semibold">{unread ? 'Mark read' : 'Mark unread'}</span>
         </div>
       )}
       <div
@@ -115,8 +138,17 @@ function Row({
   open,
   cursor,
   onArchive,
+  onTrash,
+  onMark,
   tidy,
+  selected,
+  selecting,
+  onSelect,
 }: {
+  selected?: boolean;
+  /** Some row is chosen: every row's box shows. */
+  selecting?: boolean;
+  onSelect?: (id: string) => void;
   box: string;
   folder: FolderKey;
   item: ThreadItem;
@@ -124,6 +156,8 @@ function Row({
   open: boolean;
   cursor: boolean;
   onArchive: (id: string) => void;
+  onTrash?: (id: string) => void;
+  onMark?: (id: string, read: boolean) => void;
   tidy: boolean;
 }) {
   const dot = unreadDot(item);
@@ -137,9 +171,14 @@ function Row({
       data-thread-id={item.id}
       data-unread={item.unread ? 'true' : 'false'}
       data-cursor={cursor ? 'true' : undefined}
-      className="border-b border-border"
+      className="group/row relative border-b border-border"
     >
-      <SwipeRow enabled={tidy && offersArchive(folder)} onArchive={() => onArchive(item.id)}>
+      <SwipeRow
+        enabled={tidy && offersArchive(folder)}
+        onArchive={() => onArchive(item.id)}
+        onMark={tidy && onMark ? () => onMark(item.id, item.unread) : undefined}
+        unread={item.unread}
+      >
         <Link
           ref={ref}
           to={mailHref(box, folder, item.id, q)}
@@ -154,7 +193,10 @@ function Row({
               : undefined
           }
           className={cn(
-            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
+            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors lg:py-2.5',
+            onSelect && 'lg:pl-9',
+            selected && 'bg-primary-subtle/40',
+            'duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
             open && 'bg-primary-subtle/60 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary-subtle/60',
             cursor && !open && 'bg-accent/50 shadow-[inset_3px_0_0_hsl(var(--primary))]'
           )}
@@ -163,7 +205,7 @@ function Row({
             {dot.shown && <span className="h-2 w-2 rounded-full bg-primary" data-testid="mail-unread-dot" />}
           </span>
           {dot.shown && <span className="sr-only">{dot.spoken}. </span>}
-          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-10 w-10" />
+          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-10 w-10 lg:h-8 lg:w-8" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
               <span className={cn('min-w-0 flex-1 truncate text-body', item.unread ? 'font-semibold text-foreground' : 'font-medium text-foreground')}>
@@ -173,14 +215,23 @@ function Row({
                 {rowTime(item.receivedAt)}
               </span>
             </span>
-            <span className={cn('block truncate text-small', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>
-              {subjectLine(item.subject)}
-            </span>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-small text-muted-foreground">{item.snippet}</span>
+            {/* On a phone the subject and the start of the mail are two lines (PhoneMail board); on a laptop they run on
+                as one line, cut once at its end, so more rows show (MailMain board). The clip stays outside the cut. */}
+            <span className="flex min-w-0 items-end gap-2 lg:items-center lg:gap-1.5">
+              <span data-testid="mail-row-line" className="flex min-w-0 flex-1 flex-col text-small lg:block lg:truncate">
+                <span className={cn('truncate lg:inline', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>{subjectLine(item.subject)}</span>
+                {item.snippet && (
+                  <>
+                    <span aria-hidden="true" className="hidden text-muted-foreground lg:inline">
+                      {' \u00b7 '}
+                    </span>
+                    <span className="truncate text-muted-foreground lg:inline">{item.snippet}</span>
+                  </>
+                )}
+              </span>
               {item.hasAttachments && (
                 <>
-                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Paperclip className="mb-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground lg:mb-0" aria-hidden="true" />
                   <span className="sr-only">{attachmentNote(item)}</span>
                 </>
               )}
@@ -188,6 +239,43 @@ function Row({
           </span>
         </Link>
       </SwipeRow>
+      {onSelect && (
+        // On a laptop a box to choose the row, left of its dot, when the pointer is on it or some row is chosen (MailMain board).
+        <input
+          type="checkbox"
+          aria-label={`Select ${rowSender(item.from)?.name || rowSender(item.from)?.address || subjectLine(item.subject)}`}
+          checked={!!selected}
+          onChange={() => onSelect(item.id)}
+          className={cn(
+            'absolute left-3 top-1/2 hidden size-4 -translate-y-1/2 cursor-pointer accent-primary lg:block',
+            selected || selecting ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100'
+          )}
+        />
+      )}
+      {tidy && folder !== 'drafts' && (
+        // On a laptop the row's own actions show over its time when the pointer or the focus is on it (MailMain board).
+        <div
+          role="group"
+          aria-label={`Actions for ${subjectLine(item.subject)}`}
+          className="absolute right-3 top-2 hidden items-center gap-0.5 rounded-md bg-background/95 opacity-0 shadow-raised transition-opacity duration-fast focus-within:opacity-100 group-hover/row:opacity-100 lg:flex"
+        >
+          {offersArchive(folder) && (
+            <IconButton label="Archive" title="Archive · E" size="sm" className="size-8 text-muted-foreground" onClick={() => onArchive(item.id)}>
+              <Archive aria-hidden="true" />
+            </IconButton>
+          )}
+          {onTrash && folder !== 'trash' && folder !== 'sent' && (
+            <IconButton label="Move to trash" title="Move to trash · #" size="sm" className="size-8 text-muted-foreground" onClick={() => onTrash(item.id)}>
+              <Trash aria-hidden="true" />
+            </IconButton>
+          )}
+          {onMark && (
+            <IconButton label={item.unread ? 'Mark read' : 'Mark unread'} title={item.unread ? 'Mark read · Shift+I' : 'Mark unread · Shift+U'} size="sm" className="size-8 text-muted-foreground" onClick={() => onMark(item.id, item.unread)}>
+              {item.unread ? <MailOpen aria-hidden="true" /> : <Mail aria-hidden="true" />}
+            </IconButton>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -236,8 +324,15 @@ export function ThreadList({
   onMore,
   onRetry,
   onArchive,
+  onTrash,
+  onMark,
   tidy = true,
+  selected,
+  onSelect,
 }: {
+  /** The rows chosen to act on together, and the way to choose one; absent where rows are not chosen. */
+  selected?: Set<string>;
+  onSelect?: (id: string) => void;
   box: string;
   folder: FolderKey;
   items: ThreadItem[];
@@ -251,6 +346,9 @@ export function ThreadList({
   onMore: () => void;
   onRetry: () => void;
   onArchive: (id: string) => void;
+  onTrash?: (id: string) => void;
+  /** Marks a conversation read (true) or unread (false). */
+  onMark?: (id: string, read: boolean) => void;
   /** False in a mailbox opened for reading: rows are not swiped away. */
   tidy?: boolean;
 }) {
@@ -281,7 +379,7 @@ export function ThreadList({
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <ul aria-label="Conversations">
         {items.map((item) => (
-          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} tidy={tidy} />
+          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} onTrash={onTrash} onMark={onMark} tidy={tidy} selected={selected?.has(item.id)} selecting={!!selected?.size} onSelect={onSelect} />
         ))}
       </ul>
       {hasMore && (

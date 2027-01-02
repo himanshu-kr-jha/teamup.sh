@@ -24,24 +24,31 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { format, isThisYear, isToday, parseISO } from 'date-fns';
+import { format, isThisYear, isToday, isYesterday, parseISO } from 'date-fns';
 import { Button, IconButton } from '@teamup/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { formatBytes } from '@/features/storage/storage';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
 import type { Crumb, DriveItem } from './api';
 import { deletesOnLabel } from './drive';
 import { pathLabel, type DriveSort } from './find';
 import { columnSort, fileKind, KIND_TONE, nextSort, whenLong, type FileKind, type SortColumn } from './look';
 
-/** When something last changed, as short as it can be said. */
+/** When something last changed, as the board's table says it: "Today, 10:40", "Yesterday", "28 Dec", "28 Dec 2025". */
 export function whenLabel(iso: string): string {
   const d = parseISO(iso);
   if (Number.isNaN(d.getTime())) return '';
-  if (isToday(d)) return format(d, 'HH:mm');
+  if (isToday(d)) return `Today, ${format(d, 'HH:mm')}`;
+  if (isYesterday(d)) return 'Yesterday';
   return format(d, isThisYear(d) ? 'd MMM' : 'd MMM yyyy');
+}
+
+/** The owner's column: "You" for what the person owns, as the board draws it, else the owner's name. */
+export function ownerLabel(ownerName: string, myName: string | undefined): string {
+  return myName && ownerName === myName ? 'You' : ownerName;
 }
 
 const KIND_ICON: Record<FileKind, typeof FileIcon> = {
@@ -253,10 +260,14 @@ export function ItemRow({
 }) {
   const phone = !useMediaQuery('(min-width: 640px)');
   const [sheetOpen, setSheetOpen] = useState(false);
+  // A right click opens the row's menu where the ⋯ is (Drive board).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const myName = useAuthStore((s) => s.user?.name);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'Enter' && !inTrash) {
+    if ((e.key === 'Enter' || (e.key === ' ' && item.kind === 'file')) && !inTrash) {
+      // Space previews a file, as Enter opens it (Drive board).
       e.preventDefault();
       actions.onOpen();
     } else if (e.key === 'F2' && actions.onRename) {
@@ -299,7 +310,7 @@ export function ItemRow({
 
   const size = cells ? cells.last : item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
   const when = cells ? cells.when : whenLabel(item.updatedAt);
-  const owner = cells ? cells.owner : item.ownerName;
+  const owner = cells ? cells.owner : ownerLabel(item.ownerName, myName);
   const second = cells
     ? cells.line
     : inTrash && item.deletesOn
@@ -331,6 +342,11 @@ export function ItemRow({
       onDragEnd={onDragEnd}
       aria-selected={onSelect ? !!selected : undefined}
       onKeyDown={onKeyDown}
+      onContextMenu={(e) => {
+        if (phone || entries.length === 0 || (e.target as HTMLElement).closest('a[href], input') !== null) return;
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
       onDoubleClick={(e) => {
         if (!inTrash && (e.target as HTMLElement).closest('button, a, input') === null) actions.onOpen();
       }}
@@ -339,7 +355,7 @@ export function ItemRow({
         ROW_GRID,
         // On a phone a trashed row has a column more, for Restore.
         inTrash && 'grid-cols-[2.75rem_minmax(0,1fr)_auto_2.75rem]',
-        'min-h-16 border-b border-border px-2 py-2 text-small outline-none transition-colors duration-fast lg:min-h-12 lg:py-1.5',
+        'min-h-16 px-2 py-2 text-small lg:border-b lg:border-border outline-none transition-colors duration-fast lg:min-h-12 lg:py-1.5',
         'hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         current && !selected && 'bg-accent/70',
         selected && 'bg-primary-subtle hover:bg-primary-subtle',
@@ -416,7 +432,7 @@ export function ItemRow({
           {when}
         </div>
       )}
-      <div role="gridcell" className={cn('hidden text-muted-foreground lg:block', cells ? 'truncate text-left' : 'text-right tabular-nums')}>
+      <div role="gridcell" className={cn('hidden truncate text-left text-muted-foreground lg:block', !cells && 'tabular-nums')}>
         {size}
       </div>
       <div role="gridcell" className="flex items-center justify-end">
@@ -429,7 +445,7 @@ export function ItemRow({
               <ActionSheet item={item} entries={phoneEntries} facts={facts} open={sheetOpen} onOpenChange={setSheetOpen} />
             </>
           ) : (
-            <DropdownMenu modal={false}>
+            <DropdownMenu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <IconButton label={more} title="More actions" className="text-muted-foreground">
                   <Ellipsis aria-hidden="true" />
@@ -476,7 +492,7 @@ function HeaderCell({
   align?: 'left' | 'right';
   className?: string;
 }) {
-  if (!label) return <span className={className} />;
+  if (!label) return <span role="columnheader" className={className} />;
   const sortable = !!column && !!sort && !!onSort;
   const how = sortable ? columnSort(sort, column) : undefined;
   return (
@@ -506,7 +522,7 @@ export function ListHeader({
   second = 'Owner',
   third = 'Modified',
   last = 'Size',
-  lastAlign = 'right',
+  lastAlign = 'left',
   sort,
   onSort,
   allSelected,
@@ -528,7 +544,7 @@ export function ListHeader({
   const mixed = someSelected && !allSelected;
   return (
     <div role="row" className={cn(ROW_GRID, 'hidden min-h-10 border-b border-border px-2 text-caption font-medium text-muted-foreground lg:grid')}>
-      <div className="flex items-center justify-center">
+      <div role="columnheader" className="flex items-center justify-center">
         {onSelectAll && (
           <input
             type="checkbox"
@@ -548,7 +564,85 @@ export function ListHeader({
       <HeaderCell label={second} className={OWNER_COLUMN} />
       <HeaderCell label={third} column={third === 'Modified' ? 'modified' : undefined} sort={sort} onSort={onSort} />
       <HeaderCell label={last} column={last === 'Size' ? 'size' : undefined} sort={sort} onSort={onSort} align={lastAlign} />
-      <span />
+      <span role="columnheader" aria-label="Actions" />
+    </div>
+  );
+}
+
+/**
+ * One file or folder in Drive's grid view (the board's grid button): a tile of
+ * its kind, its name and facts. A click chooses it, a double click opens it,
+ * and its menu is the row's.
+ */
+export function ItemCard({
+  item,
+  actions,
+  selected,
+  onSelect,
+  current,
+}: {
+  item: DriveItem;
+  actions: RowActions;
+  selected?: boolean;
+  onSelect?: (e: MouseEvent) => void;
+  current?: boolean;
+}) {
+  const entries = menuOf(actions, false);
+  const size = item.kind === 'file' ? formatBytes(item.sizeBytes) : 'Folder';
+  const more = `More actions for ${item.name}`;
+  return (
+    <div
+      role="listitem"
+      data-testid="drive-card"
+      data-name={item.name}
+      data-item-id={item.id}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('[role="menu"], [aria-haspopup]') === null) actions.onOpen();
+      }}
+      className={cn(
+        'group/card relative flex min-w-0 flex-col rounded-xl border border-border bg-card transition-colors duration-fast hover:bg-accent/60',
+        current && !selected && 'bg-accent/70',
+        selected && 'border-primary bg-primary-subtle hover:bg-primary-subtle'
+      )}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        aria-pressed={!!selected}
+        aria-label={`Select ${item.name}`}
+        onClick={(e) => onSelect?.(e)}
+        className="flex h-28 w-full items-center justify-center rounded-b-none rounded-t-xl bg-muted/50 p-0 hover:bg-muted"
+      >
+        <KindTile item={item} size="lg" />
+      </Button>
+      <div className="flex min-w-0 items-start gap-1 p-3 pr-1">
+        <div className="min-w-0 flex-1">
+          <Button
+            type="button"
+            variant="link"
+            onClick={actions.onOpen}
+            className="block h-auto max-w-full truncate p-0 text-left text-small font-medium text-foreground"
+            title={item.name}
+          >
+            {item.name}
+          </Button>
+          <p className="truncate text-caption text-muted-foreground">{[size, whenLabel(item.updatedAt)].filter(Boolean).join(' · ')}</p>
+        </div>
+        {entries.length > 0 && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={more} title="More actions" size="sm" className="shrink-0 text-muted-foreground">
+                <Ellipsis aria-hidden="true" />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {entries.map((m) => (
+                <MenuLine key={m.label} entry={m} />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
     </div>
   );
 }

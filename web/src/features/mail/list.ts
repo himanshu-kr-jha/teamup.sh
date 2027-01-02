@@ -6,6 +6,7 @@
  */
 import { format, isThisYear, parseISO } from 'date-fns';
 import type { MailInvite } from './invites';
+import { formatBytes } from '@/features/storage/storage';
 
 /** Somebody on a message: a name when the mail had one, and always an address. */
 export interface Person {
@@ -295,4 +296,51 @@ export function offersArchive(role: FolderKey): boolean {
  */
 export function offersMoves(role: FolderKey): boolean {
   return role !== 'sent' && role !== 'drafts';
+}
+
+/** The filters over the list (MailMain board): every conversation, the unread, those from people, those with files. */
+export type ListFilter = 'all' | 'unread' | 'people' | 'attachments';
+
+export const LIST_FILTERS: { key: ListFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'unread', label: 'Unread' },
+  { key: 'people', label: 'From people' },
+  { key: 'attachments', label: 'Attachments' },
+];
+
+/** Addresses that machines send from: alerts, notifications, no-reply and the like. */
+const AUTOMATIC = /^(no-?reply|do-?not-?reply|notifications?|notify|alerts?|mailer-daemon|postmaster|bounces?|billing|info|news(letter)?|updates?|support|hello)([+.-].*)?@/i;
+
+/** Whether a conversation's newest sender is a person, not a machine or the organization itself. */
+export function fromPerson(item: Pick<ThreadItem, 'from'>): boolean {
+  const sender = item.from[item.from.length - 1] ?? item.from[0];
+  if (!sender) return false;
+  if (sender.organization) return false;
+  return !AUTOMATIC.test(sender.address);
+}
+
+/** The conversations a filter keeps, in their order. */
+export function filterThreads(items: ThreadItem[], filter: ListFilter): ThreadItem[] {
+  switch (filter) {
+    case 'unread':
+      return items.filter((t) => t.unread);
+    case 'attachments':
+      return items.filter((t) => t.hasAttachments);
+    case 'people':
+      return items.filter(fromPerson);
+    default:
+      return items;
+  }
+}
+
+/** Where the open conversation is in the list, "3 of 40", counting the folder's total when known; empty when it is not listed. */
+export function positionWords(ids: string[], id: string, total: number): string {
+  const at = ids.indexOf(id);
+  if (at < 0) return '';
+  return `${at + 1} of ${Math.max(total, ids.length).toLocaleString('en')}`;
+}
+
+/** The foot of the folder column: how much of the person's space their mail and Drive use (MailMain board). */
+export function mailStorageLine(used: number, quota: number | null): string {
+  return quota === null ? `Mail and Drive: ${formatBytes(used)} used` : `Mail and Drive: ${formatBytes(used)} of ${formatBytes(quota)}`;
 }

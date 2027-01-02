@@ -74,10 +74,10 @@ async function addRecipient(page: Page, name: 'To' | 'Cc' | 'Bcc', address: stri
 async function compose(page: Page, where: 'panel' | 'page') {
   await page.getByRole('button', { name: 'New email', exact: true }).click();
   if (where === 'panel') {
-    await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New email' })).toBeVisible();
   } else {
-    await expect(page.getByRole('heading', { level: 1, name: 'New message' })).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'New message' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'New email' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New email' })).toHaveCount(0);
   }
 }
 
@@ -151,9 +151,9 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await openInbox(phone.page);
     await compose(phone.page, 'page');
     await addRecipient(phone.page, 'To', raviAddress);
-    // Cc and Bcc are behind "Cc/Bcc".
+    // Cc and Bcc are behind their own buttons; either opens both rows.
     await expect(field(phone.page, 'Cc')).toHaveCount(0);
-    await phone.page.getByRole('button', { name: 'Cc/Bcc', exact: true }).click();
+    await phone.page.getByRole('button', { name: 'Cc', exact: true }).click();
     await expect(field(phone.page, 'Cc')).toBeVisible();
     await expect(field(phone.page, 'Bcc')).toBeVisible();
     await field(phone.page, 'Subject').fill(subject);
@@ -216,7 +216,7 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     const { page } = await as(ASHA);
     await openInbox(page);
     await compose(page, 'panel');
-    const panel = page.getByRole('dialog', { name: 'New message' });
+    const panel = page.getByRole('dialog', { name: 'New email' });
     await addRecipient(page, 'To', raviAddress);
     await field(page, 'Subject').fill(subject);
     await messageBox(page).fill(`First half, ${word}.`);
@@ -313,7 +313,7 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await openInbox(page);
     await expect(thread(page, first.subject)).toBeVisible({ timeout: 30_000 });
     await openConversation(page, first.subject);
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await page.getByRole('button', { name: /^Reply to / }).click();
 
     // The reply goes to the sender, under "Re:", with the message quoted below a line that says who wrote it and when.
     const panel = page.getByRole('dialog', { name: 'Reply' });
