@@ -142,3 +142,34 @@ func TestAMeetingNobodyCameToRaisesNoMissedCalls(t *testing.T) {
 		t.Errorf("a ring into a meeting nobody answered: %+v", got)
 	}
 }
+
+// In a call to several people, the one who turned it down knows they did and
+// is not told they missed it when the call later ends unanswered by the rest.
+func TestWhoeverDeclinedAGroupCallIsNotToldTheyMissedIt(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	pat := testsupport.SeedUser(t, pool, org, "pat-grpdecl@example.test", "member")
+	joe := testsupport.SeedUser(t, pool, org, "joe-grpdecl@example.test", "member")
+	rec := &activityRecorder{}
+	svc.SetNotifier(rec)
+	svc.SetChatRecorder(&recordedEvents{})
+
+	call, err := svc.CreateCall(ctx, org.ID, org.OwnerID, nil, "video", nil, []string{pat.String(), joe.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := svc.GetCall(ctx, org.ID, call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.TurnedDown(ctx, org.ID, model, pat, "declined"); err != nil {
+		t.Fatal(err)
+	}
+	svc.NoteIfMissed(ctx, call.ID, "no_answer")
+
+	got := rec.missed()
+	if len(got) != 1 || got[0].user != joe {
+		t.Errorf("missed calls %+v, want only Joe's", got)
+	}
+}

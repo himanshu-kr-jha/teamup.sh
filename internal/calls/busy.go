@@ -122,6 +122,14 @@ func (s *Service) answerBusy(ctx context.Context, call *Call, callerID string, b
 // nobody is left to answer and nobody joined is ended, which leaves the note
 // in the conversation between the two of them.
 func (s *Service) TurnedDown(ctx context.Context, orgID uuid.UUID, call *CallModel, userID uuid.UUID, reason string) error {
+	// Whoever turned it down knows they did: the call ending later, unanswered
+	// by the rest, leaves them no missed call in Activity.
+	if reason == "declined" {
+		if _, err := s.db.Exec(ctx, `UPDATE call_participants SET missed_noted_at = NOW()
+			WHERE call_id = $1 AND user_id = $2 AND missed_noted_at IS NULL`, call.ID, userID); err != nil {
+			return fmt.Errorf("note a declined call: %w", err)
+		}
+	}
 	// Somebody rung into a call that is going is told to the people in it, and
 	// the call goes on for them whatever the answer (add_people.go).
 	if rung, err := s.wasRungInto(ctx, call.ID, userID); err != nil {
