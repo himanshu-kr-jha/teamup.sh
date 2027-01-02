@@ -66,6 +66,7 @@ export function BulkBar({ ids, onClear, titleOf }: { ids: string[]; onClear: () 
           onClick: () => {
             void applyToEach(done, (id) => tasksApi.restore(id)).then(({ failed: notBack }) => {
               void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+              void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
               if (notBack.length) toast.error(`${notBack.length} could not be brought back.`);
             });
           },

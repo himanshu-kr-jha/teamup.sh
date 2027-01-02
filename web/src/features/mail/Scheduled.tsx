@@ -1,11 +1,12 @@
 import { NavLink, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, Clock, LoaderCircle, Send, X } from 'lucide-react';
+import { ChevronLeft, Clock, LoaderCircle, Pencil, Send, X } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { EmptyState } from '@teamup/ui/empty-state';
 import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { composeApi, scheduledKey, type ScheduledMail } from './composeApi';
+import { openDraft } from './composeOpen';
 import { mailHref } from './list';
 import { refreshMail } from './moves';
 import { mailError } from './readApi';
@@ -89,6 +90,11 @@ function ScheduledRow({ box, item }: { box: string; item: ScheduledMail }) {
         )}
       </div>
       <div className="flex shrink-0 gap-2">
+        {/* Edited and saved, it keeps its time (the server moves the schedule to the saved draft). */}
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => openDraft(box, item.draftId)}>
+          <Pencil aria-hidden="true" />
+          Edit
+        </Button>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => cancel.mutate()}>
           <X aria-hidden="true" />
           Cancel

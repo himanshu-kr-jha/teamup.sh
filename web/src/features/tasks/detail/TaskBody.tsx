@@ -1,4 +1,3 @@
-import { deletedWords, TASK_UNDO_MS } from '../bulk';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +25,7 @@ import { FOLDED_PROPERTIES, FOLDED_ROWS, Properties, StatusPill, type ShortcutPr
 import { Kbd, TaskCrumb } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
 import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
+import { deletedWords, TASK_UNDO_MS } from '../bulk';
 
 export type TaskBodyVariant = 'page' | 'peek';
 

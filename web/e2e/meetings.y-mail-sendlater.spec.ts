@@ -119,6 +119,25 @@ test.describe('Send later', () => {
     await expect(thread(ravi.page, second)).toBeVisible({ timeout: 30_000 });
   });
 
+  test('Edit opens a scheduled message; saved again, it keeps its time with the new words', async ({ as }) => {
+    const before = unique('Draft words');
+    const after = unique('Better words');
+    const { page } = await as(ASHA);
+    await openInbox(page);
+    await writeAndSchedule(page, raviAddress, before);
+    await folder(page, 'Scheduled').click();
+    await row(page, before).getByRole('button', { name: 'Edit', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'New email' });
+    await expect(field(page, 'Subject')).toHaveValue(before);
+    await field(page, 'Subject').fill(after);
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel).toBeHidden();
+    await expect(row(page, after)).toBeVisible({ timeout: 30_000 });
+    await expect(row(page, after)).toContainText('Sends tomorrow at 08:00');
+    await expect(row(page, before)).toHaveCount(0);
+    await shot(page, 'edited');
+  });
+
   test('on a phone Scheduled is in the folder picker', async ({ as }) => {
     const { page } = await as(ASHA, { phone: 'android', width: 360, height: 800 });
     await openInbox(page);
