@@ -708,9 +708,21 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
               count={updatedOnly ? 0 : chips.length}
               compact
               round
+              onDisplay={() => setDisplayOpen(true)}
             />
           }
           views={viewsBar}
+          display={
+            <DisplayMenu
+              anchorOnly
+              display={display}
+              base={view.display}
+              onChange={setDisplay}
+              open={displayOpen}
+              onOpenChange={setDisplayOpen}
+              groupings={view.scope === 'mine' ? ['status', 'priority', 'project'] : ['status', 'assignee', 'priority', 'project']}
+            />
+          }
         />
       )}
       <div className={cn('shrink-0 space-y-2 px-3 md:px-6', wide ? 'py-2.5' : (phoneSearch || searchQuery || chips.length > 0 || updatedOnly || newsCount > 0 || hidden > 0) ? 'pb-1 pt-2' : 'hidden')}>

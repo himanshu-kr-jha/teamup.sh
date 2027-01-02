@@ -13,12 +13,15 @@ export function PhoneHeader({
   onSearch,
   filter,
   views,
+  display,
 }: {
   /** The search box is open under the header, so its button steps aside. */
   searching: boolean;
   onSearch: () => void;
   filter: ReactNode;
   views: ReactNode;
+  /** Display's options, opened from Filter's list, under the header's buttons. */
+  display?: ReactNode;
 }) {
   return (
     <div className="shrink-0">
@@ -38,6 +41,7 @@ export function PhoneHeader({
           </Button>
         </div>
       </div>
+      <div className="px-4">{display}</div>
       <div className="px-4 pb-1">{views}</div>
     </div>
   );

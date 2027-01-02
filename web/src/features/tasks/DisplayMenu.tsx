@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check, SlidersHorizontal } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
 import { Button } from '@teamup/ui/button';
 import { SegmentedControl } from '@teamup/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
@@ -30,6 +30,7 @@ export function DisplayMenu({
   compact = false,
   groupings,
   className,
+  anchorOnly = false,
 }: {
   display: BoardDisplay;
   /** The view's own, for Reset. */
@@ -41,11 +42,21 @@ export function DisplayMenu({
   /** What the board can be grouped by here. */
   groupings: GroupBy[];
   className?: string;
+  /**
+   * A phone's: no button of its own, as the Filter button's list opens it,
+   * under this spot; and no layout, as a phone always lists its tasks.
+   */
+  anchorOnly?: boolean;
 }) {
   const toggle = (f: CardField) =>
     onChange({ ...display, fields: display.fields.includes(f) ? display.fields.filter((x) => x !== f) : [...display.fields, f] });
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
+      {anchorOnly ? (
+        <PopoverAnchor asChild>
+          <span className={cn('block h-0', className)} aria-hidden="true" />
+        </PopoverAnchor>
+      ) : (
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -59,19 +70,23 @@ export function DisplayMenu({
           {!compact && 'Display'}
         </Button>
       </PopoverTrigger>
+      )}
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1.5rem)] space-y-3 p-3" collisionPadding={12} aria-label="Display options">
-        <Row label="Layout">
-          <SegmentedControl
-            size="sm"
-            label="Layout"
-            value={display.layout}
-            onChange={(layout) => onChange({ ...display, layout })}
-            options={[
-              { value: 'board', label: 'Board' },
-              { value: 'list', label: 'List' },
-            ]}
-          />
-        </Row>
+        {/* A phone always lists its tasks, so it has no layout to choose. */}
+        {!anchorOnly && (
+          <Row label="Layout">
+            <SegmentedControl
+              size="sm"
+              label="Layout"
+              value={display.layout}
+              onChange={(layout) => onChange({ ...display, layout })}
+              options={[
+                { value: 'board', label: 'Board' },
+                { value: 'list', label: 'List' },
+              ]}
+            />
+          </Row>
+        )}
         <Row label="Group by">
           <Select value={display.groupBy} onValueChange={(v) => onChange({ ...display, groupBy: v as GroupBy })}>
             <SelectTrigger className="h-8 w-40 text-sm" aria-label="Group by">

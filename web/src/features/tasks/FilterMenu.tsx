@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
@@ -60,6 +60,7 @@ export function FilterMenu({
   count,
   compact = false,
   round = false,
+  onDisplay,
 }: {
   filter: BoardFilter;
   fields: FilterField[];
@@ -72,6 +73,8 @@ export function FilterMenu({
   compact?: boolean;
   /** The phone header's round grey button, as the phone board draws it. */
   round?: boolean;
+  /** A phone's one button is Filter and Display: this opens Display from its list. */
+  onDisplay?: () => void;
 }) {
   const [fieldKey, setFieldKey] = useState<keyof BoardFilter | null>(null);
   const [query, setQuery] = useState('');
@@ -175,6 +178,24 @@ export function FilterMenu({
                 </Button>
               );
             })}
+            {onDisplay && (
+              <>
+                <div className="-mx-1 my-1 h-px bg-border" aria-hidden />
+                <Button
+                  variant="ghost"
+                  role="menuitem"
+                  data-filter-item
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal focus-visible:bg-accent focus-visible:ring-0 focus-visible:ring-offset-0"
+                  onClick={() => {
+                    setOpen(false);
+                    onDisplay();
+                  }}
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  <span className="flex-1">Display</span>
+                </Button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex max-h-[min(26rem,70vh)] flex-col">

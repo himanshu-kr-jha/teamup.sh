@@ -358,5 +358,11 @@ test.describe('on a phone', () => {
     const names = await sections.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
     const order = ['In progress', 'In review', 'To do', 'Blocked', 'Done'];
     expect(names).toEqual(order.filter((n) => names.includes(n)));
+    // One round button holds Filter and Display, as the phone board draws it.
+    await page.getByTestId('board-filter').click();
+    await page.getByRole('menuitem', { name: 'Display' }).click();
+    const display = page.getByRole('dialog', { name: 'Display options' });
+    await expect(display).toBeVisible();
+    await expect(display.getByRole('combobox', { name: 'Group by' })).toBeVisible();
   });
 });
