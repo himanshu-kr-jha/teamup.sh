@@ -118,8 +118,14 @@ test.describe('meeting notes on and off', () => {
     // On a phone, in the dark, the banner and the button still fit.
     await alice.page.setViewportSize({ width: 390, height: 844 });
     await alice.page.evaluate(() => document.documentElement.classList.add('dark'));
-    await expect(alice.page.getByRole('button', { name: 'Resume notes' })).toBeInViewport();
+    // On a phone Notes is under More (PhoneCall board).
+    await alice.page.getByRole('button', { name: 'More call controls' }).click();
+    await expect(alice.page.getByTestId('call-more-sheet').getByRole('button', { name: 'Resume notes' })).toBeInViewport();
     await alice.page.screenshot({ path: 'test-results/notes-paused-phone-dark.png' });
+    await alice.page.keyboard.press('Escape');
+    await expect(alice.page.getByTestId('call-more-sheet')).toHaveCount(0);
+    // Back on a laptop's width, where Pause and Resume are in the bar.
+    await alice.page.setViewportSize({ width: 1280, height: 800 });
     await say(olivia.page, 'Off the record: the budget is tight');
 
     // What was being said at the pause may still arrive; after that, nothing
@@ -164,7 +170,7 @@ test.describe('meeting notes on and off', () => {
     test.setTimeout(180_000);
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New Call' }).click();
+    await olivia.page.getByRole('button', { name: 'Call now' }).click();
     const dialog = olivia.page.getByRole('dialog', { name: 'Start a call' });
     await dialog.getByLabel('Title (optional)').fill(`Quiet chat ${Date.now()}`);
     await dialog.getByText('Alice Archer', { exact: true }).click();
@@ -213,7 +219,7 @@ test.describe('meeting notes on and off', () => {
 
     // Two people and the note-taker: two in the call, and nobody "joined" when it came in.
     for (const page of [olivia.page, alice.page]) {
-      await expect(page.getByText(/In a call · 2$/)).toBeVisible();
+      await expect(page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
       await expect(page.getByText('Notes joined the call')).toHaveCount(0);
     }
 

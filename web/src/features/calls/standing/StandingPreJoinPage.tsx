@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle } from 'lucide-react';
 import { standingApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useActiveCall } from '../ActiveCallProvider';
 import { PreJoinScreen } from '../PreJoinScreen';
 import type { JoinChoice } from '../prejoin';
@@ -11,7 +11,7 @@ import { thisDevice } from '../devices';
 
 /**
  * The screen before today's room of a standing meeting, reached from its Join
- * button on Calls or the calendar.
+ * button on Stand-ups or the calendar.
  *
  * Opening the day's room is what starts the meeting and what attendance counts as
  * having asked to join (standing.go, openOccurrence), so it is asked for only when
@@ -66,5 +66,5 @@ export function StandingPreJoinPage() {
     }
   };
 
-  return <PreJoinScreen call={{ title: meeting?.name }} lobby="none" onJoin={join} />;
+  return <PreJoinScreen call={{ title: meeting?.name }} lobby="none" onJoin={join} backTo="/meetings/standups" />;
 }

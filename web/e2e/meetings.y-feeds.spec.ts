@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { activity } from './support/frame';
 import type { Api } from './support/api';
 import {
   botMessages,
@@ -183,7 +184,7 @@ test.describe('feeds', () => {
     // The bell shows them, and opening one goes to the channel.
     const p = await as('pat');
     await p.page.goto('/tasks');
-    await p.page.getByRole('button', { name: /^Notifications/ }).click();
+    await activity(p.page).click();
     const rollbackTitle = `#${devteamName}: billing-api: Rolled back to 1.4.2`;
     await expect(p.page.getByText(rollbackTitle)).toBeVisible();
     await expect(p.page.getByText(`#${devteamName}: billing-api: Deploy failed 1.4.3`)).toBeVisible();
@@ -245,7 +246,7 @@ test.describe('feeds', () => {
     await a.context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const page = a.page;
     await page.goto(`/chat/${ops.id}`);
-    await page.getByRole('button', { name: 'Channel settings' }).click();
+    await page.getByRole('button', { name: 'Channel details' }).click();
     const settings = page.getByRole('dialog');
     await settings.getByRole('tab', { name: 'Feeds' }).click();
     await expect(settings.getByTestId('feeds-empty')).toBeVisible();
@@ -302,7 +303,7 @@ test.describe('feeds', () => {
     // Pat is only a member: the same dialog, without the tab.
     const p = await as('pat');
     await p.page.goto(`/chat/${ops.id}`);
-    await p.page.getByRole('button', { name: 'Channel settings' }).click();
+    await p.page.getByRole('button', { name: 'Channel details' }).click();
     const patSettings = p.page.getByRole('dialog');
     await expect(patSettings.getByRole('tab', { name: 'Recent files' })).toBeVisible();
     await expect(patSettings.getByRole('tab', { name: 'Feeds' })).toHaveCount(0);
@@ -330,7 +331,7 @@ test.describe('feeds', () => {
       `This conversation shows events from ${feedName}. Mute it from its menu if it is too busy.`
     );
     await expect(a.page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
-    await expect(a.page.getByRole('button', { name: 'Channel settings' })).toHaveCount(0);
+    await expect(a.page.getByRole('button', { name: 'Channel details' })).toHaveCount(0);
   });
 });
 
@@ -441,7 +442,7 @@ test.describe('feed cards, for review', () => {
       const s = await as('owner', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       const page = s.page;
       await page.goto(`/chat/${gallery}`);
-      await page.getByRole('button', { name: 'Channel settings' }).click();
+      await page.getByRole('button', { name: 'Channel details' }).click();
       const settings = page.getByRole('dialog');
       await settings.getByRole('tab', { name: 'Feeds' }).click();
       await expect(settings.getByTestId('feed-row')).toHaveCount(3);
@@ -547,7 +548,7 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
       const s = await as('owner', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       const page = s.page;
       await page.goto(`/chat/${code}`);
-      await page.getByRole('button', { name: 'Channel settings' }).click();
+      await page.getByRole('button', { name: 'Channel details' }).click();
       const settings = page.getByRole('dialog');
       await settings.getByRole('tab', { name: 'Feeds' }).click();
       await expect(settings.getByTestId('feed-row')).toHaveCount(3);

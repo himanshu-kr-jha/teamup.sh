@@ -16,7 +16,9 @@ import {
   passPrejoin,
   spyOnAudio,
   waitForLog,
+  callRow,
 } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // The defects filed against the first version of calendars and meetings, each
 // reproduced the way somebody really hits it. See tickets 20 to 35. Named to run after
@@ -32,7 +34,7 @@ const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call
 async function openOnCalendar(page: Page, name: string) {
   await page.goto(`/calendar?date=${dayParam(new Date())}`);
   const main = page.getByRole('main');
-  await expect(main.getByRole('button', { name: 'Block time' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'More ways to create' })).toBeVisible();
   const direct = main.getByRole('button', { name: new RegExp(name) }).first();
   const chips = main.getByRole('button', { name: /more at this time/ });
   await expect.poll(async () => (await direct.count()) + (await chips.count()), { message: `${name} or a fold` }).toBeGreaterThan(0);
@@ -56,7 +58,7 @@ test.describe('ticket 20: a meeting that opened early and emptied', () => {
     // The organizer presses Join, is alone, and leaves.
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    const card = (page: Page) => page.getByRole('main').locator('div', { hasText: title }).filter({ has: page.getByRole('button', { name: 'Join', exact: true }) }).last();
+    const card = (page: Page) => callRow(page, title).last();
     await card(olivia.page).getByRole('button', { name: 'Join', exact: true }).click();
     await passPrejoin(olivia.page);
     await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
@@ -75,7 +77,7 @@ test.describe('ticket 20: a meeting that opened early and emptied', () => {
     await openOnCalendar(alice.page, title);
     const dialog = alice.page.getByRole('dialog');
     await expect(dialog.getByText(/finished/)).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await dialog.getByRole('button', { name: /^Join( now)?$/ }).click();
     await passPrejoin(alice.page);
     await expect(inACall(alice.page)).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => statusOf(owner, id)).toBe('active');
@@ -134,7 +136,8 @@ test.describe('ticket 21: opening a meeting\'s page does not start it', () => {
 
     // Signed in afterwards, so the knock is only a notification.
     const olivia = await as('owner');
-    await olivia.page.getByRole('button', { name: /^Notifications, / }).click();
+    // Activity says there is something unread.
+    await olivia.page.getByRole('link', { name: /^Activity\b.*unread notification/ }).click();
     await olivia.page.getByText(`${NAME('sam')} asks to join a call`).first().click();
     await expect(olivia.page).toHaveURL(new RegExp(`/calls/${id}`));
     await expect(lobbyJoin(olivia.page)).toBeVisible();
@@ -174,8 +177,8 @@ test.describe('ticket 22 and 31: a standing meeting on your own calendar', () =>
     const pat = await as('pat');
     const alice = await as('alice');
     for (const person of [pat, alice]) {
-      await person.page.goto('/calls');
-      await person.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: `Join ${name}` }).click();
+      await person.page.goto('/meetings/standups');
+      await person.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: `Join ${name}` }).click();
       await passPrejoin(person.page);
       await expect(inACall(person.page)).toBeVisible({ timeout: 30_000 });
     }
@@ -298,12 +301,12 @@ test.describe('ticket 33: a valid session with empty local storage', () => {
   test('stays where it was going, and a signed-out person is still sent to sign in', async ({ as }) => {
     const alice = await as('alice');
     await alice.page.goto('/calendar');
-    await expect(alice.page.getByRole('main').getByRole('button', { name: 'Block time' })).toBeVisible();
+    await expect(alice.page.getByRole('main').getByRole('button', { name: 'More ways to create' })).toBeVisible();
     await alice.page.evaluate(() => localStorage.removeItem('auth-storage'));
 
     await alice.page.goto('/calendar?date=2026-11-09');
-    await expect(alice.page).toHaveURL(/\/calendar\?date=2026-11-09/);
-    await expect(alice.page.getByRole('main').getByRole('button', { name: 'Block time' })).toBeVisible();
+    await expect(alice.page).toHaveURL(/\/meetings\?date=2026-11-09/);
+    await expect(alice.page.getByRole('main').getByRole('button', { name: 'More ways to create' })).toBeVisible();
 
     const nobody = await alice.context.browser()!.newContext({ baseURL: new URL(alice.page.url()).origin });
     const page = await nobody.newPage();
@@ -465,7 +468,7 @@ test.describe('a team name', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Teams' }).click();
+    await sectionLink(page, 'Teams').click();
     const make = async () => {
       await page.getByRole('button', { name: 'New team' }).click();
       const dialog = page.getByRole('dialog', { name: 'New team' });

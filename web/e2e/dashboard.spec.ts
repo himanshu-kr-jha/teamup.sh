@@ -2,6 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { Api } from './support/api';
 import { PEOPLE, readState, TASKS } from './support/people';
 import { createTaskInUi, expect, localDay, openTasks, signIn, tabNames, test, tileCounts } from './support/fixtures';
+import { sectionLink, memberRow } from './support/settings';
+import { openThemeChoices, signOut } from './support/frame';
 
 // One seeded organization, changed by some of these tests, so they run in file
 // order (one worker). A failure does not stop the ones after it: each says what
@@ -55,11 +57,11 @@ test.describe('1. employee sees only their own work', () => {
     const { page } = await as('alice');
     await page.goto('/tasks?tab=scrum');
     await expect(page).toHaveURL(/\/tasks\/reports\?tab=scrum/);
-    await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('To do', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toHaveCount(0);
     for (const tab of ['person', 'history', 'contribution']) {
       await page.goto(`/tasks?tab=${tab}`);
-      await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('To do', { exact: true }).first()).toBeVisible();
       await expect(page.getByRole('tablist', { name: 'Reports' })).toHaveCount(0);
     }
   });
@@ -252,7 +254,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     // Done since last scrum resets, and the New badges clear.
     await expect(mia.page.getByText(/^0 done/)).toBeVisible();
     await expect(mia.page.getByText(/Done since the last scrum, /)).toBeVisible();
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(0);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(0);
     await expect(scrumCard(mia.page, 'Alice Archer')).not.toContainText(TASKS.aliceReport);
 
     // History lists it.
@@ -291,7 +293,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     await openTasks(mia.page, '?tab=scrum');
     await expect(scrumCard(mia.page, 'Alice Archer')).toContainText('Alice build API (renamed)');
     await expect(scrumCard(mia.page, 'Pat Platform')).not.toContainText(TASKS.patLogs);
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(0);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(0);
   });
 
   test('after a scrum only work created since is New', async ({ as }) => {
@@ -307,7 +309,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     const fresh = scrumCard(mia.page, 'Alice Archer').locator('td', { hasText: title });
     await expect(fresh).toBeVisible({ timeout: 45_000 });
     await expect(fresh.getByText('New', { exact: true })).toBeVisible();
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(1);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(1);
   });
 
   test('the scrum cannot be edited or deleted over the API', async ({ as }) => {
@@ -428,7 +430,7 @@ test.describe('7. board', () => {
     await expect(blockedColumn).toContainText(TASKS.aliceBlocked);
     await expect(blockedColumn.locator('span.tabular-nums').first()).toHaveText('1');
     const columns = page.locator('[data-board-column]');
-    await expect(columns).toHaveText([/To Do/, /In Progress/, /In Review/, /Blocked/, /Done/]);
+    await expect(columns).toHaveText([/To do/, /In progress/, /In review/, /Blocked/, /Done/]);
 
     const layout = page.getByRole('radiogroup', { name: 'Layout' });
     const board = layout.getByRole('radio', { name: 'board' });
@@ -447,11 +449,10 @@ test.describe('7. board', () => {
     await expect(columns).toHaveCount(5);
   });
 
-  test('the phone board has a Blocked pill', async ({ as }) => {
+  test('the phone list has a Blocked section', async ({ as }) => {
     const { page } = await as('alice', { width: 375, height: 812 });
     await openTasks(page, '?tab=board');
-    await page.getByRole('button', { name: /^Blocked/ }).click();
-    await expect(page.getByRole('link', { name: TASKS.aliceBlocked })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Blocked' }).getByRole('link', { name: TASKS.aliceBlocked })).toBeVisible();
   });
 });
 
@@ -461,8 +462,7 @@ test.describe('8. audit items that never met a real browser', () => {
     await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: TASKS.aliceSpec })).toBeVisible();
 
-    await page.getByRole('button', { name: 'User menu' }).click();
-    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await signOut(page);
     await expect(page).toHaveURL(/\/login/);
 
     // Reload and a direct visit: still signed out.
@@ -651,7 +651,7 @@ test.describe('8. audit items that never met a real browser', () => {
     const fixed = `${original} (fixed)`;
     const bubble = alice.page.locator('div.group', { hasText: original }).last();
     await bubble.hover();
-    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await alice.page.getByRole('menuitem', { name: 'Edit' }).click();
     const edit = alice.page.getByLabel('Edit message');
     // Picking Edit puts you in the box, not back on the menu's button.
@@ -671,7 +671,7 @@ test.describe('8. audit items that never met a real browser', () => {
     const again = `${fixed} again`;
     const bubble2 = alice.page.locator('div.group', { hasText: fixed }).last();
     await bubble2.hover();
-    await bubble2.getByRole('button', { name: 'Message actions' }).click();
+    await bubble2.getByRole('button', { name: 'More actions', exact: true }).click();
     await alice.page.getByRole('menuitem', { name: 'Edit' }).click();
     const edit2 = alice.page.getByLabel('Edit message');
     await expect(alice.page.getByRole('menu')).toHaveCount(0);
@@ -820,25 +820,28 @@ test.describe('51. the chosen theme', () => {
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   });
 
-  test('the header toggle starts from the theme on screen, and a click saves the new choice', async ({ as }) => {
+  test('the account menu starts from the theme on screen, and a choice saves it', async ({ as }) => {
     const { page } = await as('alice', { theme: 'dark' });
     await openTasks(page, '?tab=overview');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+    await openThemeChoices(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
 
-    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await page.getByRole('menuitemradio', { name: 'Light' }).click();
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('light');
+    await openThemeChoices(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
   });
 
-  test('changing it in Settings is reflected by the header toggle', async ({ as }) => {
+  test('changing it in Settings is reflected by the account menu', async ({ as }) => {
     const { page } = await as('alice');
-    await page.goto('/settings');
-    await page.getByRole('tab', { name: 'Appearance' }).click();
+    await page.goto('/settings?tab=profile');
+    await sectionLink(page, 'Appearance').click();
     await pickOption(page, page.getByLabel('Theme'), 'Dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+    await openThemeChoices(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -904,9 +907,9 @@ test.describe('54. forgotten password', () => {
 
     // The owner resets it from the Organization page.
     const { page } = await as('owner');
-    await page.goto('/organization');
-    const row = page.locator('div.rounded-lg', { hasText: email }).last();
-    await row.getByRole('button', { name: 'Reset password' }).click();
+    await page.goto('/organization?tab=members');
+    await memberRow(page, email).getByRole('button', { name: /^Actions for / }).click();
+    await page.getByRole('menuitem', { name: 'Reset password', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reset password' }).click();
     await expect(page.getByRole('heading', { name: 'Password reset' })).toBeVisible();
     const temporary = await page.getByLabel('Temporary password').inputValue();

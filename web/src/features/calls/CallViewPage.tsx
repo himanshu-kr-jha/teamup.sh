@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { TriangleExclamationPoint, CalendarClock, CalendarX, CircleOff, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { formatDate, formatTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';

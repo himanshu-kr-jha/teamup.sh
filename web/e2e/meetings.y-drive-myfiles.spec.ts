@@ -3,6 +3,7 @@ import { request, type JSHandle, type Locator, type Page } from '@playwright/tes
 import { Api, BASE_URL } from './support/api';
 import { genuine } from './support/content';
 import { expect, test, type Session } from './support/fixtures';
+import { accountEntry } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember, iso } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -180,7 +181,7 @@ function deletesOnLabel(deletesOn: string): string {
 }
 
 test.describe('Drive stage 2: My files', () => {
-  test('MF-26: Drive is in the sidebar after Tasks, and in the phone tabs between Tasks and Settings, all six labels whole at 360 pixels', async ({ as }) => {
+  test('MF-26: Drive is in the sidebar after Tasks, and under More on a phone, whose five tabs keep their words whole at 360 pixels', async ({ as }) => {
     const { person } = await newPerson('Nav');
     const { page } = await as(person);
     await page.goto('/chat');
@@ -199,8 +200,7 @@ test.describe('Drive stage 2: My files', () => {
     const phone = await as(person, { phone: 'android', width: 360, height: 800 });
     await phone.page.goto('/chat');
     const bar = phone.page.getByRole('navigation', { name: 'Sections', exact: true });
-    await expect(bar.getByRole('link', { name: 'Drive' })).toBeVisible();
-    const tabs = await bar.getByRole('link').evaluateAll((links) =>
+    const tabs = await bar.locator('a, button').evaluateAll((links) =>
       links.map((a) => {
         const box = a.getBoundingClientRect();
         // The tab's own words: the child that holds neither the icon (with its
@@ -221,8 +221,9 @@ test.describe('Drive stage 2: My files', () => {
       })
     );
     const inOrder = [...tabs].sort((a, b) => a.left - b.left);
-    expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/calls', '/calendar', '/tasks', '/drive', '/settings']);
-    expect(inOrder.map((t) => t.text)).toEqual(['Chat', 'Calls', 'Calendar', 'Tasks', 'Drive', 'Settings']);
+    // Round one's new look: somebody without a mailbox has Activity as a tab, and More holds Drive.
+    expect(inOrder.map((t) => t.href)).toEqual(['/activity', '/chat', '/meetings', '/tasks', null]);
+    expect(inOrder.map((t) => t.text)).toEqual(['Activity', 'Chat', 'Meetings', 'Tasks', 'More']);
     for (const [i, t] of inOrder.entries()) {
       expect(t.clipped, `${t.text} is cut off`).toBe(false);
       // The words sit inside their own tab, and the tabs inside the screen.
@@ -234,7 +235,7 @@ test.describe('Drive stage 2: My files', () => {
     expect(inOrder[inOrder.length - 1].right).toBeLessThanOrEqual(360);
     expect(await scrollsSideways(phone.page)).toBe(false);
     await shot(phone.page, 'tabs-phone-360');
-    await bar.getByRole('link', { name: 'Drive' }).click();
+    await (await accountEntry(phone.page, 'Drive')).click();
     await expect(phone.page).toHaveURL(/\/drive$/);
   });
 
@@ -406,7 +407,8 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'notes.txt')).toHaveCount(0);
 
     // New folder.
-    await page.getByRole('button', { name: 'New folder', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'New folder' });
     await create.getByRole('textbox', { name: 'Name' }).fill('Plans');
     await create.getByRole('button', { name: 'Create', exact: true }).click();
@@ -415,7 +417,8 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'Plans')).toHaveAttribute('data-kind', 'folder');
 
     // A bad name is said beside the field, and nothing is sent.
-    await page.getByRole('button', { name: 'New folder', exact: true }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     await create.getByRole('textbox', { name: 'Name' }).fill('a/b');
     await create.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(create.getByTestId('name-error')).toHaveText('A name cannot contain /.');
@@ -567,17 +570,19 @@ test.describe('Drive stage 2: My files', () => {
         expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
         // Name on one line, size and date on the next.
         await expect(row(page, name)).toContainText(formatBytes(name === 'photo.png' ? PICTURE.length : onePagePdf('long').length));
-        const menu = await openMore(page, name);
-        for (const item of ['Rename', 'Move', 'Download', 'Move to trash']) {
-          await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+        // On a phone More opens a sheet from the foot of the screen, with the actions as buttons.
+        await row(page, name).getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
+        const sheet = page.getByRole('dialog', { name });
+        for (const item of ['Open', 'Rename', 'Move', 'Download', 'Move to trash']) {
+          await expect(sheet.getByRole('button', { name: item, exact: true })).toBeVisible();
         }
         if (theme === 'dark' && name === 'photo.png') await shot(page, 'phone-menu-dark');
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('menu')).toHaveCount(0);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
       }
-      const fab = page.getByTestId('drive-upload-fab');
+      const fab = page.getByTestId('drive-new-fab');
       await expect(fab).toBeVisible();
-      await expect(fab).toHaveAccessibleName('Upload');
+      await expect(fab).toHaveAccessibleName('New');
       const button = (await fab.boundingBox())!;
       const tabs = (await page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox())!;
       expect(button.y + button.height).toBeLessThanOrEqual(tabs.y);

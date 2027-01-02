@@ -11,7 +11,7 @@ import { RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { Download, LoaderCircle, Play, Trash, Video } from 'lucide-react';
 import { callsApi, type CallRecording, type CallRecordingNow, type RecordingSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -19,12 +19,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@teamup/ui/tooltip';
+import { useToast } from '@teamup/ui/use-toast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   afterStartFailed,
@@ -32,6 +33,7 @@ import {
   recordingLength,
   recordingShown,
   recordingSize,
+  roomSaysRecording,
   stoppedText,
 } from './recordingModel';
 
@@ -102,11 +104,14 @@ export function RecordingProvider({
   // The room's own word, until the server says it stopped: Egress takes a
   // while to finish a file, and the notice goes when the server says so.
   const [roomRecording, setRoomRecording] = useState(() => room.isRecording);
+  // When the server last said the recording stopped, or null since it said one started.
+  const serverStoppedAt = useRef<number | null>(null);
 
   const heard = useCallback(
     (next: ServerRecording, stop?: { reason?: string; stoppedByName?: string }) => {
       const was = serverRef.current.active;
       serverRef.current = next;
+      serverStoppedAt.current = next.active ? null : Date.now();
       setServer(next);
       if (!next.active) setRoomRecording(false);
       if (was && !next.active) toast.status(stoppedText(stop ?? {}));
@@ -142,7 +147,8 @@ export function RecordingProvider({
         p.active ? undefined : { reason: p.reason, stoppedByName: p.stoppedByName }
       );
     };
-    const onRoomRecording = (recording: boolean) => setRoomRecording(recording);
+    const onRoomRecording = (recording: boolean) =>
+      setRoomRecording(roomSaysRecording(recording, { stoppedAt: serverStoppedAt.current, now: Date.now() }));
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.RecordingStatusChanged, onRoomRecording);
     return () => {
@@ -208,7 +214,7 @@ function RecordingPrompt({
   return (
     <Dialog open={open} modal={false} onOpenChange={(o) => !o && onOK()}>
       <DialogContent
-        className="max-w-sm"
+        className={cn(CALL_SURFACE, 'max-w-sm')}
         data-testid="recording-prompt"
         // OK or Leave call: a click elsewhere in the call is not an answer.
         onInteractOutside={(e) => e.preventDefault()}
@@ -237,7 +243,7 @@ function RecordingPrompt({
 }
 
 /** The red dot that means recording, as on a camera. */
-const DOT = 'inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-600 motion-safe:animate-pulse';
+const DOT = 'inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse';
 
 export function RecDot({ className }: { className?: string }) {
   return <span className={cn(DOT, className)} aria-hidden="true" />;
@@ -261,7 +267,7 @@ export function RecordingConsent({
       role="note"
       data-testid={testId}
       className={cn(
-        'flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100',
+        'flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-subtle px-3 py-2 text-sm text-destructive-subtle-foreground',
         className
       )}
     >
@@ -295,27 +301,30 @@ export function RecordingNotice() {
   const narrow = useNarrow();
   if (!rec?.shown) return null;
   const since = rec.at && !Number.isNaN(Date.parse(rec.at)) ? formatTime(rec.at) : '';
+  const who = rec.startedByName ? `Started by ${rec.startedByName}${since ? ` at ${since}` : ''}` : '';
+  // Beside the call's name, as the boards draw it: red words under the name on a
+  // phone, a red pill on anything wider. Who started it is a hover away.
+  if (narrow) {
+    return (
+      <span role="status" data-testid="recording-notice" title={who || undefined} className="inline-flex shrink-0 items-center gap-1 text-caption text-call-rec-foreground">
+        <span className="h-[7px] w-[7px] rounded-full bg-call-dot motion-safe:animate-pulse" aria-hidden="true" />
+        <span className="font-medium">Recording</span>
+      </span>
+    );
+  }
   return (
-    <div
+    <span
       role="status"
       data-testid="recording-notice"
-      className="flex shrink-0 items-center justify-center gap-2 border-b border-red-200 bg-red-50 px-3 py-1.5 text-center text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
+      title={['This call is being recorded', who].filter(Boolean).join('. ')}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-call-rec px-2.5 py-[3px] text-caption font-semibold text-call-rec-foreground"
     >
-      <RecDot className="h-2 w-2" />
-      {narrow ? (
-        <span className="font-medium">Recording</span>
-      ) : (
-        <>
-          <span className="font-medium">This call is being recorded</span>
-          {rec.startedByName && (
-            <span className="text-red-700 dark:text-red-200">
-              Started by {rec.startedByName}
-              {since && ` at ${since}`}
-            </span>
-          )}
-        </>
-      )}
-    </div>
+      <span className="h-2 w-2 rounded-full bg-call-dot motion-safe:animate-pulse" aria-hidden="true" />
+      <span aria-hidden="true">Recording</span>
+      <span className="sr-only">
+        This call is being recorded{who && `. ${who}`}
+      </span>
+    </span>
   );
 }
 
@@ -337,11 +346,11 @@ export function RecMarkView({ overlay = false }: { overlay?: boolean }) {
       data-testid="rec-mark"
       title="This call is being recorded"
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-[10px] font-bold leading-none tracking-wide text-white',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-destructive px-1.5 text-tiny font-bold leading-none tracking-wide text-destructive-foreground',
         overlay && 'pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 shadow-md'
       )}
     >
-      {overlay && <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" />}
+      {overlay && <span className="h-1.5 w-1.5 rounded-full bg-destructive-foreground motion-safe:animate-pulse" aria-hidden="true" />}
       REC
     </span>
   );
@@ -420,9 +429,10 @@ export function RecordButton({ callId }: { callId: string }) {
   };
 
   const button = (
-    <button
+    <Button
       type="button"
-      className={cn('lk-button', on && 'text-red-600 dark:text-red-400', why && 'pointer-events-none')}
+      variant="secondary"
+      className={cn(controlClass(on ? 'off' : 'normal'), why && 'pointer-events-none')}
       aria-label={label}
       aria-pressed={on}
       aria-describedby={why ? describedBy : undefined}
@@ -432,11 +442,7 @@ export function RecordButton({ callId }: { callId: string }) {
       onClick={() => (on ? void stop() : setAsking(true))}
     >
       <span className="relative inline-flex">
-        {busy ? (
-          <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
-        ) : (
-          <Video className="h-5 w-5" aria-hidden="true" />
-        )}
+        {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Video aria-hidden="true" />}
         {on && <RecDot className="absolute -right-1 -top-1 h-2 w-2 ring-2 ring-background" />}
       </span>
       {why && (
@@ -444,7 +450,7 @@ export function RecordButton({ callId }: { callId: string }) {
           {why}
         </span>
       )}
-    </button>
+    </Button>
   );
 
   return (
@@ -465,7 +471,7 @@ export function RecordButton({ callId }: { callId: string }) {
         button
       )}
       <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')}>
           <DialogHeader>
             <DialogTitle>Start recording?</DialogTitle>
             <DialogDescription>Everybody in the call, including guests, will be told.</DialogDescription>
@@ -630,7 +636,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
         <video src={playing} controls autoPlay playsInline className="mt-3 aspect-video w-full max-w-full rounded-md bg-black" />
       )}
       <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="max-w-sm" role="alertdialog">
+        <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')} role="alertdialog">
           <DialogHeader>
             <DialogTitle>Delete this recording?</DialogTitle>
             <DialogDescription>It is deleted for everybody, for good, and cannot be brought back.</DialogDescription>

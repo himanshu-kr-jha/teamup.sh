@@ -15,6 +15,7 @@ import {
   useAudioPlayback,
   useConnectionState,
   useRoomContext,
+  useSpeakingParticipants,
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, RoomEvent, type RoomOptions } from 'livekit-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,17 +29,25 @@ import { countPeople, movedMessage, samePerson, thisDevice } from './devices';
 import { CompanionChoice, CompanionNote, DeviceMoves, SoundToggle, type CompanionAnswer } from './Companion';
 import { CallControls, CallShortcuts, CompactCallControls, ShareUnavailableNote } from './CallControls';
 import { GuestAccess } from './GuestAccess';
-import { HandsProvider } from './Hands';
+import { HandsInBar, HandsProvider, useHands } from './Hands';
+import { CallBar, LeaveCallButton, MoreItem } from './CallBar';
+import { CallLayoutDialog, ChangeLayoutButton } from './ChangeLayoutDialog';
+import { layoutSummary, useCallLayout } from './callLayout';
+import { CALL_SURFACE, controlClass } from './controlLook';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
 import { endsTheCallForYou } from './addPeopleModel';
 import { CallLogDialog } from './CallLogDialog';
-import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
+import { RecMark, RecordButton, RecordingNotice, RecordingProvider, useCallRecording } from './Recording';
+import { CallTimer } from './CallTimer';
+import { PeopleButton, PeoplePanelProvider, usePeopleCount, type CallInfo } from './PeoplePanel';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
 import { createMissedCalls } from './missedCalls';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
 import {
+  ChevronDown,
   Globe,
   RotateCcwClock,
   LinkHorizontal,
@@ -46,13 +55,14 @@ import {
   Maximize2,
   Minimize2,
   EllipsisVertical,
+  LayoutGrid,
   MoveDiagonal2,
   Pencil,
   PhoneOff,
   Volume2,
 } from 'lucide-react';
 import '@livekit/components-styles';
-import { Button } from '@/shared/components/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -60,13 +70,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { callsApi, presenceApi, type OtherDevice } from '@/shared/api/client';
 import { useChime } from '@/shared/hooks/useChime';
 import { playSound, preloadSounds } from '@/shared/sounds';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
-import { useToast } from '@/shared/hooks/useToast';
-import { useUIStore } from '@/shared/store';
+import { useToast } from '@teamup/ui/use-toast';
+import { frameLeft, useUIStore } from '@/shared/store';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
 import { CameraBackground } from './BackgroundPicker';
@@ -81,7 +91,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { MediaErrorBanner } from './MediaErrorBanner';
 import { forgetCall, recallCall, type CallMemory } from './callMemory';
@@ -752,6 +762,7 @@ function CallFrame({
   /** Gone back into after a reload, which says so until it is connected. */
   resumed: boolean;
 }) {
+  const phone = useMediaQuery('(max-width: 639px)');
   const navigate = useNavigate();
   const toast = useToast();
   const room = useRoomContext();
@@ -774,7 +785,7 @@ function CallFrame({
     if (!alone) setSomebodyCame(true);
   }, [alone]);
   const reachNow = somebodyCame ? null : reachable;
-  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const pageLeft = useUIStore((s) => frameLeft(s));
   useJoinAnnouncements();
   const rings = useAddedRings(callId);
   const connection = useConnectionState(room);
@@ -817,14 +828,13 @@ function CallFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
   // The browser tab says which call it is, as a phone's call screen does.
+  // The frame keeps the tab's title (useDocumentTitle); the call takes its place while it is open.
+  const setTabTitle = useUIStore((s) => s.setTabTitle);
   useEffect(() => {
     if (!shownTitle) return;
-    const before = document.title;
-    document.title = callTabTitle(shownTitle);
-    return () => {
-      document.title = before;
-    };
-  }, [shownTitle]);
+    setTabTitle(callTabTitle(shownTitle));
+    return () => setTabTitle(null);
+  }, [shownTitle, setTabTitle]);
   // The call floating over other tabs and apps, in a window of its own (CallPopout).
   const { supported: canPopOut, popped, popOut, bringBack } = useCallPopout(shownTitle);
   // The phone app keeps a call going while it is out of sight (BackgroundCall).
@@ -854,6 +864,23 @@ function CallFrame({
   const [asking, setAsking] = useState(false);
   const [showingLog, setShowingLog] = useState(false);
   const [showingGuests, setShowingGuests] = useState(false);
+  // The Meeting info tab beside the people (the Call board).
+  const callStartedAt: string | undefined = details?.startedAt ?? details?.createdAt;
+  const callInfo = useMemo<CallInfo>(
+    () => ({
+      title: shownTitle,
+      startedAt: callStartedAt,
+      onCopyLink: () =>
+        void copyCallLink(callId).then((copied) =>
+          copied
+            ? toast.success('Link copied. Anybody not on the call will have to ask to join.')
+            : toast.error('Could not copy. Your browser did not allow it.')
+        ),
+      onGuests: () => setShowingGuests(true),
+      onLog: canReadLog ? () => setShowingLog(true) : undefined,
+    }),
+    [shownTitle, callStartedAt, callId, toast, canReadLog]
+  );
   // What a drag or a resize started from: where the pointer was, and the frame.
   const gesture = useRef<{ kind: 'move' | 'resize'; startX: number; startY: number; from: typeof frame } | null>(null);
 
@@ -995,37 +1022,103 @@ function CallFrame({
     keepSize(next.size);
   };
 
+  const optionsMenu = (asControl: boolean) => (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant={asControl ? 'secondary' : 'ghost'}
+                      size="icon"
+                      className={asControl ? controlClass('normal') : TITLE_BUTTON}
+                      aria-label="More call options"
+                      title="More"
+                    >
+                      <EllipsisVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className={CALL_SURFACE}>
+                    <DropdownMenuItem className={asControl ? undefined : 'sm:hidden'} onSelect={() => void copyLink()}>
+                      <LinkHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Copy the link to this call
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className={asControl ? undefined : 'sm:hidden'} onSelect={() => setShowingGuests(true)}>
+                      <Globe className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Guests from outside the organization
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator className={asControl ? undefined : 'sm:hidden'} />
+                    {canRename && (
+                      <DropdownMenuItem onSelect={() => setRenaming(true)}>
+                        <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Rename the call
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onSelect={() => useCallLayout.getState().setDialogOpen(true)}>
+                      <LayoutGrid className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Change layout
+                    </DropdownMenuItem>
+                    <AudioOnlyMenuItem />
+                    {asControl && canReadLog && (
+                      <DropdownMenuItem onSelect={() => setShowingLog(true)}>
+                        <RotateCcwClock className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Show the call log
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+  );
+
   const content = (
         <div className="flex h-full flex-col">
           <div
             className={cn(
-              'flex items-center gap-2 border-b border-border px-2 py-1.5',
+              'flex items-center gap-2',
+              // The boards' title bar: 56 px on a laptop; on a phone the minimise
+              // button at the left and the People button at the right, 44 px each.
+              big ? 'shrink-0 pb-2.5 pl-4 pr-3 pt-[18px] sm:h-14 sm:gap-3 sm:py-0 sm:pl-5 sm:pr-4' : 'border-b border-border px-2 py-1.5',
               !expanded && !popped && 'cursor-grab pl-9 active:cursor-grabbing'
             )}
           >
-            {shownTitle ? (
+            {big && phone && (
+              <IconButton
+                label="Minimise the call"
+                className="size-11 shrink-0 rounded-full bg-call-tile text-foreground hover:bg-accent [&_svg]:size-5"
+                onClick={() => (popped ? expandFromPopout() : navigate('/chat'))}
+              >
+                <ChevronDown aria-hidden="true" />
+              </IconButton>
+            )}
+            {big ? (
+              <BigHeading
+                title={shownTitle}
+                canRename={canRename}
+                onRename={() => setRenaming(true)}
+                people={people}
+                startedAt={details?.startedAt ?? details?.createdAt}
+                status={reconnecting ? 'Reconnecting to the call\u2026' : alone ? waitingLabel(reachNow) : ''}
+              />
+            ) : shownTitle ? (
               // The name on a line of its own and how many are in under it, so on a
               // phone, or in the corner, neither is cut short to make room for the other.
               <span className="min-w-0 flex-1 leading-tight" data-testid="call-heading">
                 <span className="flex min-w-0 items-center gap-1">
                   {big && canRename ? (
-                    <button
+                    <Button
                       type="button"
-                      className="group flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      variant="ghost"
+                      className="group h-auto min-w-0 max-w-full shrink justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
                       onClick={() => setRenaming(true)}
                       title={`${shownTitle}. Rename the call`}
                       aria-label={`${shownTitle}. Rename the call`}
                       data-testid="call-name"
                     >
-                      <span className="truncate text-sm font-medium">{shownTitle}</span>
+                      <span className="truncate text-body font-semibold">{shownTitle}</span>
                       <Pencil
                         className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
                         aria-hidden="true"
                       />
-                    </button>
+                    </Button>
                   ) : (
                     <span
-                      className={cn('truncate font-medium', big ? 'text-sm' : 'text-xs')}
+                      className={cn('truncate', big ? 'text-body font-semibold' : 'text-xs font-medium')}
                       title={shownTitle}
                       data-testid="call-name"
                     >
@@ -1033,7 +1126,7 @@ function CallFrame({
                     </span>
                   )}
                 </span>
-                <span className={cn('block truncate text-muted-foreground', big ? 'text-xs' : 'text-[11px]')}>
+                <span className={cn('block truncate text-muted-foreground', big ? 'text-small' : 'text-caption')}>
                   {reconnecting
                     ? 'Reconnecting to the call\u2026'
                     : alone
@@ -1052,68 +1145,47 @@ function CallFrame({
             )}
             {big ? (
               <>
-                {/* Audio only, and on a phone the link and the guests too, under one
-                    button, leaving room in the bar for the title. */}
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More call options" title="More">
-                      <EllipsisVertical className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem className="sm:hidden" onSelect={() => void copyLink()}>
-                      <LinkHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />
-                      Copy the link to this call
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="sm:hidden" onSelect={() => setShowingGuests(true)}>
-                      <Globe className="mr-2 h-4 w-4" aria-hidden="true" />
-                      Guests from outside the organization
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator className="sm:hidden" />
-                    {canRename && (
-                      <DropdownMenuItem onSelect={() => setRenaming(true)}>
-                        <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
-                        Rename the call
-                      </DropdownMenuItem>
-                    )}
-                    <AudioOnlyMenuItem />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden h-7 w-7 sm:inline-flex"
-                  aria-label="Copy the link to this call"
-                  title="Copy link"
-                  onClick={() => void copyLink()}
-                >
-                  <LinkHorizontal className="h-4 w-4" />
-                </Button>
-                {/* On a phone the controls under the call have no room for it. */}
-                <NotesButton callId={callId} compact />
-                <AddPeopleButton rings={rings} />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden h-7 w-7 sm:inline-flex"
-                  aria-label="Guests"
-                  title="Guests from outside the organization"
-                  onClick={() => setShowingGuests(true)}
-                >
-                  <Globe className="h-4 w-4" />
-                </Button>
-                {canReadLog && (
+                {/* Audio only, rename and the like are under More options in the
+                    bar. On a phone that is in More, with the link, the guests and the
+                    log: its title bar holds only the name and the People button. */}
+                {!phone && <LayoutNote />}
+                {!phone && (
+                  <span className="flex items-center gap-0.5">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7"
-                      aria-label="Show the call log"
-                      title="Call log"
-                      onClick={() => setShowingLog(true)}
+                      className={TITLE_BUTTON}
+                      aria-label="Copy the link to this call"
+                      title="Copy link"
+                      onClick={() => void copyLink()}
                     >
-                      <RotateCcwClock className="h-4 w-4" />
+                      <LinkHorizontal />
                     </Button>
-                  )}
+                    <AddPeopleButton rings={rings} className={TITLE_BUTTON} />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={TITLE_BUTTON}
+                      aria-label="Guests"
+                      title="Guests from outside the organization"
+                      onClick={() => setShowingGuests(true)}
+                    >
+                      <Globe />
+                    </Button>
+                    {canReadLog && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className={TITLE_BUTTON}
+                        aria-label="Show the call log"
+                        title="Call log"
+                        onClick={() => setShowingLog(true)}
+                      >
+                        <RotateCcwClock />
+                      </Button>
+                    )}
+                  </span>
+                )}
                 </>
               ) : (
                 <>
@@ -1128,26 +1200,26 @@ function CallFrame({
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
               {/* Not on a phone, which has no floating window, and where the name
                   needs the room. */}
-              {canPopOut && !popped && <PopOutButton className="hidden sm:inline-flex" onClick={() => void popOut()} />}
+              {canPopOut && !popped && <PopOutButton className={cn('hidden sm:inline-flex', big && TITLE_BUTTON)} onClick={() => void popOut()} />}
+              {big && phone ? (
+                <PeopleButton className="h-11 bg-call-tile" />
+              ) : (
               <Button
                 variant="ghost"
                 size="icon"
-                className="relative h-7 w-7"
+                className={big ? cn(TITLE_BUTTON, 'relative') : 'relative h-7 w-7'}
                 aria-label={big ? 'Minimise the call' : 'Expand the call'}
                 onClick={() => (popped ? expandFromPopout() : navigate(expanded ? '/chat' : `/calls/${callId}`))}
               >
-                {big ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                {big ? <Minimize2 /> : <Maximize2 className="h-4 w-4" />}
                 {!big && <UnreadChatMark />}
               </Button>
-              <Button
-                variant="destructive"
-                size="icon"
-                className="h-7 w-7"
-                aria-label="Leave the call"
-                onClick={hangUp}
-              >
-                <PhoneOff className="h-4 w-4" />
-              </Button>
+              )}
+              {!big && (
+                <Button variant="destructive" size="icon" className="h-7 w-7" aria-label="Leave the call" onClick={hangUp}>
+                  <PhoneOff className="h-4 w-4" />
+                </Button>
+              )}
             </div>
 
             {/* Sound that is off on purpose is not sound the browser blocked. */}
@@ -1157,7 +1229,7 @@ function CallFrame({
 
             <div className="relative min-h-0 flex-1">
               {!big && <RecMark overlay />}
-              <CallTiles callId={callId} compact={!big} />
+              <CallTiles callId={callId} compact={!big} onLeave={() => void hangUp()} options={optionsMenu(true)} />
             </div>
           </div>
   );
@@ -1166,6 +1238,7 @@ function CallFrame({
     <MeetingChatProvider transport={chatTransport}>
       <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
+      <PeoplePanelProvider callId={callId} hostId={details?.createdBy} rings={rings} info={callInfo}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
       {/* In the phone app, the call goes on out of sight. */}
@@ -1174,13 +1247,13 @@ function CallFrame({
         <>
           {/* text-foreground for LiveKit's white text, as in the tab. */}
           {createPortal(
-            <div className="h-screen overflow-hidden bg-background text-foreground" data-testid="call-popout">
+            <div className={cn(CALL_SURFACE, 'h-screen overflow-hidden bg-background text-foreground')} data-testid="call-popout">
               {content}
             </div>,
             popped.document.body
           )}
           {expanded ? (
-            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', sidebarOpen ? 'lg:left-64' : 'lg:left-16')}>
+            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', pageLeft)}>
               <PoppedOutNote expanded onBringBack={bringBack} />
             </div>
           ) : (
@@ -1193,9 +1266,11 @@ function CallFrame({
         // inside it, which on a light page made this bar's words and its minimise
         // button invisible.
         className={cn(
-          'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
+          // Always dark, as in every meeting app: faces and shared screens read best on it,
+          // in a light app too. Menus, sheets and dialogs it opens are drawn in the same dark.
+          CALL_SURFACE, 'z-50 overflow-hidden bg-background text-foreground shadow-dialog',
           expanded
-            ? cn('fixed inset-0', sidebarOpen ? 'lg:left-64' : 'lg:left-16')
+            ? cn('fixed inset-0', pageLeft)
             : // touch-none: a finger on it moves the window rather than scrolling the page.
               'fixed touch-none select-none rounded-xl border border-border'
         )}
@@ -1216,31 +1291,33 @@ function CallFrame({
         onPointerCancel={endGesture}
       >
         {!expanded && (
-          <button
+          <IconButton
             type="button"
-            aria-label="Resize the call window"
+            label="Resize the call window"
             title="Drag to resize"
-            className="absolute left-1 top-1.5 z-10 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+            size="sm"
+            className="absolute left-1 top-1.5 z-10 size-7 cursor-nwse-resize text-muted-foreground coarse:size-8 [&_svg]:size-3.5"
             onPointerDown={startGesture('resize')}
             onPointerMove={onGesture}
             onPointerUp={endGesture}
             onPointerCancel={endGesture}
             onKeyDown={resizeByKey}
           >
-            <MoveDiagonal2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <MoveDiagonal2 aria-hidden="true" />
+          </IconButton>
         )}
         {content}
       </div>
       )}
 
         <CallLogDialog callId={callId} open={showingLog} onOpenChange={setShowingLog} live />
+        <CallLayoutDialog />
         {canRename && (
           <RenameCallDialog callId={callId} current={shownTitle} open={renaming} onOpenChange={setRenaming} />
         )}
 
         <Dialog open={showingGuests} onOpenChange={setShowingGuests}>
-          <DialogContent className="max-w-md">
+          <DialogContent className={cn(CALL_SURFACE, 'max-w-md')}>
             <DialogHeader>
               <DialogTitle>Guests</DialogTitle>
               <DialogDescription>People from outside the organization, let in with a link.</DialogDescription>
@@ -1251,7 +1328,7 @@ function CallFrame({
 
 
         <Dialog open={asking} onOpenChange={(open) => !open && setAsking(false)}>
-          <DialogContent className="max-w-sm">
+          <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')}>
             <DialogHeader>
               <DialogTitle>Still there?</DialogTitle>
               <DialogDescription>
@@ -1267,6 +1344,7 @@ function CallFrame({
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </PeoplePanelProvider>
       </HandsProvider>
       </RecordingProvider>
     </MeetingChatProvider>
@@ -1290,15 +1368,112 @@ function ReconnectingNote() {
   );
 }
 
+/** A button in the full call's title bar: 34 px, quiet until the pointer is on it (the Call board). */
+const TITLE_BUTTON = 'size-[34px] rounded-lg text-call-icon hover:bg-call-hover hover:text-foreground [&_svg]:size-[17px]';
+
+/**
+ * The full call's name, with the recording mark and how long it has been on
+ * beside it (the Call board); on a phone those two are a line under the name
+ * (PhoneCall). How many are in is at the left of the controls and on the People
+ * button, and the heading keeps the number for whoever reads it.
+ */
+function BigHeading({
+  title,
+  canRename,
+  onRename,
+  people,
+  startedAt,
+  status,
+}: {
+  title: string;
+  canRename: boolean;
+  onRename: () => void;
+  people: number;
+  startedAt: string | undefined;
+  status: string;
+}) {
+  const recording = !!useCallRecording()?.shown;
+  const name = 'truncate text-body font-semibold leading-snug sm:text-body';
+  return (
+    <span
+      className="flex min-w-0 flex-1 flex-col items-start leading-tight sm:flex-row sm:items-center sm:gap-3"
+      data-testid="call-heading"
+      data-people={people}
+      aria-label={title ? `${title}, ${people} ${people === 1 ? 'person' : 'people'}` : undefined}
+    >
+      {title &&
+        (canRename ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="group h-auto min-w-0 max-w-full shrink justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
+            onClick={onRename}
+            title={`${title}. Rename the call`}
+            aria-label={`${title}. Rename the call`}
+            data-testid="call-name"
+          >
+            <span className={name}>{title}</span>
+            <Pencil className="h-3 w-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+          </Button>
+        ) : (
+          <span className={cn(name, 'min-w-0 max-w-full')} title={title} data-testid="call-name">
+            {title}
+          </span>
+        ))}
+      <span className="flex min-w-0 max-w-full items-center gap-1 text-caption text-call-time sm:gap-3 sm:text-small">
+        <RecordingNotice />
+        {status ? (
+          <span className="truncate" data-testid="call-status-line">{status}</span>
+        ) : (
+          <>
+            {recording && <span className="text-call-rec-foreground sm:hidden" aria-hidden="true">{'\u00b7'}</span>}
+            <CallTimer startedAt={startedAt} className={cn(recording && 'max-sm:text-call-rec-foreground')} />
+          </>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** "Layout: Tiled, 16 tiles" in the title bar while you see the call other than Auto (CallGrid). */
+function LayoutNote() {
+  const layout = useCallLayout();
+  if (layout.mode === 'auto') return null;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-8 shrink-0 px-2 text-small font-normal text-muted-foreground hover:bg-call-hover hover:text-foreground"
+      onClick={() => layout.setDialogOpen(true)}
+      data-testid="layout-note"
+    >
+      Layout: {layoutSummary(layout)}
+    </Button>
+  );
+}
+
 /** The corner window is short of room; the full view can say what it is. */
 function compactCount(people: number, expanded: boolean) {
   return expanded ? `In a call \u00b7 ${people}` : `${people} in call`;
 }
 
 /** The video itself, plus the controls when there is room for them. */
-function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
+function CallTiles({
+  callId,
+  compact,
+  onLeave,
+  options,
+}: {
+  callId: string;
+  compact: boolean;
+  onLeave: () => void;
+  /** More call options (rename, audio only, the log and the like), as a round button. */
+  options?: ReactNode;
+}) {
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   useToastsAbove(controls, !compact);
+  // On a phone People is in the title bar and the chat under More: not here as well.
+  const phone = useMediaQuery('(max-width: 639px)');
 
   return (
     <div className="flex h-full flex-col">
@@ -1307,7 +1482,6 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       <LowConnectionBanner hidden={compact} />
 
       {!compact && <NotesBanner source={memberNotes(callId)} />}
-      {!compact && <RecordingNotice />}
 
       <div className="min-h-0 flex-1">
         {compact ? (
@@ -1322,17 +1496,87 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       {/* The controls need room; the corner window keeps only leave, which
           lives in its title bar. */}
       {!compact && (
-        <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 border-t border-border p-2 sm:p-3">
-          <CallControls>
-            <MeetingChatButton />
-            <NotesButton callId={callId} />
-            <RecordButton callId={callId} />
-          </CallControls>
+        <div
+          ref={setControls}
+          className="flex shrink-0 flex-col items-center gap-1 px-[18px] pb-[max(2rem,env(safe-area-inset-bottom))] pt-3 sm:min-h-[88px] sm:justify-center sm:px-5 sm:py-5"
+        >
+          <CallBar
+            status={<BarStatus />}
+            leave={
+              <>
+                {!phone && (
+                  <span className="flex items-center gap-2">
+                    <PeopleButton />
+                    <MeetingChatButton size="sm" />
+                  </span>
+                )}
+                <LeaveCallButton onLeave={onLeave} />
+              </>
+            }
+          >
+            <CallControls
+              more={
+                <>
+                  <MoreItem label="Chat">
+                    <MeetingChatButton />
+                  </MoreItem>
+                  <RecordInMore callId={callId} />
+                  <MoreItem label="Notes">
+                    <NotesButton callId={callId} inMore />
+                  </MoreItem>
+                  <MoreItem label="Layout">
+                    <ChangeLayoutButton />
+                  </MoreItem>
+                  <MoreItem label="Options">{options}</MoreItem>
+                </>
+              }
+              last={options}
+            >
+              <NotesButton callId={callId} />
+              <RecordInBar callId={callId} />
+            </CallControls>
+          </CallBar>
           <ShareUnavailableNote />
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * At the left of the bar on a laptop: how many are here and who is talking
+ * ("5 people · You are speaking", the Call board), or the raised hands while
+ * any are up.
+ */
+function BarStatus() {
+  const hands = useHands();
+  const people = usePeopleCount();
+  const speakers = useSpeakingParticipants().filter((p) => !isNotetaker(p));
+  if (hands && hands.queue.length > 0) return <HandsInBar />;
+  const first = speakers[0];
+  const talking = first ? (first.isLocal ? 'You are speaking' : `${first.name || 'Somebody'} is speaking`) : '';
+  return (
+    <span className="truncate" data-testid="call-people">
+      {people} {people === 1 ? 'person' : 'people'}
+      {talking && ` \u00b7 ${talking}`}
+    </span>
+  );
+}
+
+/** Recording, in the row on a laptop. */
+function RecordInBar({ callId }: { callId: string }) {
+  const phone = useMediaQuery('(max-width: 639px)');
+  return phone ? null : <RecordButton callId={callId} />;
+}
+
+/** Recording, under More on a phone. */
+function RecordInMore({ callId }: { callId: string }) {
+  const phone = useMediaQuery('(max-width: 639px)');
+  return phone ? (
+    <MoreItem label="Record">
+      <RecordButton callId={callId} />
+    </MoreItem>
+  ) : null;
 }
 
 /**

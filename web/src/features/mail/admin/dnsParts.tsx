@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, CircleX, Copy, TriangleExclamationPoint } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { checkedAtKnown, dnsValues, isLongValue, recordLabel, stateWords, toneOf, type DnsCheck, type Tone } from './checks';
 
@@ -15,9 +15,9 @@ const TONE_ICON: Record<Tone, typeof CircleCheck> = {
 };
 
 const TONE_CLASS: Record<Tone, string> = {
-  green: 'text-emerald-600 dark:text-emerald-400',
+  green: 'text-success',
   red: 'text-destructive',
-  amber: 'text-amber-600 dark:text-amber-400',
+  amber: 'text-warning-subtle-foreground',
   grey: 'text-muted-foreground',
 };
 
@@ -73,7 +73,7 @@ export function CheckRow({ check, recordShown }: { check: DnsCheck; recordShown?
                 {check.fix}
               </p>
             )}
-            {check.note && <p className="text-sm text-amber-700 dark:text-amber-300">{check.note}</p>}
+            {check.note && <p className="text-sm text-warning-subtle-foreground">{check.note}</p>}
           </div>
         )
       )}

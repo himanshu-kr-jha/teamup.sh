@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test, openTasks } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // product-gaps-dec QA: screenshots of every changed screen at desktop and 375px, light and dark,
 // written to test-results/qa-shots for a person to look at. The assertions only guard against
@@ -80,7 +81,8 @@ for (const v of VIEWS) {
 
         // create channel with a taken name
         await page.goto('/chat');
-        await page.getByRole('button', { name: 'New Channel' }).click();
+        await page.getByRole('button', { name: 'New conversation' }).click();
+        await page.getByRole('menuitem', { name: 'New channel' }).click();
         const dlg = page.getByRole('dialog');
         await dlg.getByLabel('Name').fill('e2e-room');
         await dlg.getByRole('button', { name: /create/i }).last().click();
@@ -91,10 +93,11 @@ for (const v of VIEWS) {
 
         // organization card and team rename
         await page.goto('/organization');
-        await page.getByRole('tab', { name: 'Appearance' }).click();
+        await sectionLink(page, 'Appearance and logo').click();
         await expect(page.getByRole('heading', { name: 'Organization', exact: true, level: 3 })).toBeVisible();
         await shot('org-appearance');
-        await page.getByRole('tab', { name: 'Teams' }).click();
+        // On a phone the list is a page of its own, so the way to Teams is through the address.
+        await page.goto('/organization?tab=teams');
         const row = page.getByText(throwaway.name, { exact: true }).first().locator('xpath=../..');
         await row.scrollIntoViewIfNeeded();
         await shot('teams-list');

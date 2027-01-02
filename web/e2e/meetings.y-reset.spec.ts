@@ -1,7 +1,9 @@
 import { expect, test } from './support/fixtures';
+import { activityItem, openActivity } from './support/frame';
 import { Api } from './support/api';
 import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { expectSection } from './support/settings';
 
 // Somebody who forgot their password resets it themself, with a link emailed by
 // the organization's own mail server (Mailpit here); without mail, the
@@ -138,12 +140,12 @@ test.describe('forgotten password', () => {
 
     const olivia = await as('owner');
     await olivia.page.goto('/chat');
-    await olivia.page.getByRole('button', { name: /^Notifications/ }).click();
-    const note = olivia.page.getByRole('button', { name: new RegExp(`${RITA.name} forgot their password`) });
+    await openActivity(olivia.page);
+    const note = activityItem(olivia.page, `${RITA.name} forgot their password`);
     await expect(note).toBeVisible({ timeout: 15_000 });
     await expect(note).toContainText('Mail is not set up, so no reset link could be emailed.');
     await note.click();
     await expect(olivia.page).toHaveURL(/\/organization\?tab=members/);
-    await expect(olivia.page.getByRole('tab', { name: 'Members', selected: true })).toBeVisible();
+    await expectSection(olivia.page, 'Members');
   });
 });

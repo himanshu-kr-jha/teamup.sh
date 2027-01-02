@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, SquareCheckBig, Hash, LoaderCircle, Megaphone, Search, Send, User } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -9,12 +9,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+} from '@teamup/ui/dialog';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { channelsApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { PERMS, can } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -119,16 +119,16 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
 
   const option = (key: string, on: boolean, icon: React.ReactNode, label: string, onClick: () => void) => (
     <li key={key}>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         role="option"
         aria-selected={on}
         disabled={!on && full}
         onClick={onClick}
         className={cn(
-          'flex min-h-10 w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors',
-          on ? 'bg-primary/10' : 'hover:bg-accent',
-          !on && full && 'opacity-50'
+          'h-auto min-h-11 w-full min-w-0 justify-start gap-3 px-3 py-2 text-left font-normal [&_svg]:size-auto',
+          on ? 'bg-primary-subtle hover:bg-primary-subtle' : 'hover:bg-accent'
         )}
       >
         {icon}
@@ -142,7 +142,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
         >
           {on && <Check className="h-3.5 w-3.5" />}
         </span>
-      </button>
+      </Button>
     </li>
   );
   const iconCls = 'h-4 w-4 shrink-0 text-muted-foreground';

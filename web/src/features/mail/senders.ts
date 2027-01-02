@@ -5,7 +5,7 @@
  * address) say so, and everybody else carries neither. Pure, so it can be
  * tested on its own.
  */
-import { personLabel, type Person } from './list';
+import { fromPerson, personLabel, type Person } from './list';
 
 export type SenderLook = { kind: 'picture'; src: string } | { kind: 'logo'; src: string | null } | { kind: 'initials' };
 
@@ -19,6 +19,23 @@ export function senderLook(person: Person | undefined, logoUrl: string | null | 
   const picture = person.picture?.trim() ?? '';
   if (OWN_PICTURE.test(picture)) return { kind: 'picture', src: picture };
   return { kind: 'initials' };
+}
+
+/**
+ * The soft colours initials sit on (MailMain and PhoneMail boards), each with
+ * its dark-mode twin in tokens.css. The text on them is the page's own, so it reads on both.
+ */
+export const SENDER_TINTS = ['bg-tint-1', 'bg-tint-2', 'bg-tint-3', 'bg-tint-4', 'bg-tint-5', 'bg-tint-6', 'bg-tint-7'] as const;
+
+/** A sender's colour, always the same for one address, and their shape: a person round, a machine (billing@, no-reply@) square. */
+export function senderTint(person: Person | undefined): { tint: (typeof SENDER_TINTS)[number]; shape: 'round' | 'square' } {
+  const key = (person?.address || personLabel(person) || '').toLowerCase();
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return {
+    tint: SENDER_TINTS[h % SENDER_TINTS.length],
+    shape: person && !person.organization && !fromPerson({ from: [person] }) ? 'square' : 'round',
+  };
 }
 
 /** Whom a row's picture is of: the first person of the conversation, as the row names them first. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { useFieldErrorsContext } from '@/shared/components/FieldErrors';
 import { api } from '@/shared/api/client';
 

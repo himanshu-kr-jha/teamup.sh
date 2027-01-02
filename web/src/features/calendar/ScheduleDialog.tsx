@@ -4,18 +4,19 @@ import { addHours, addMinutes, startOfDay } from 'date-fns';
 import { TriangleExclamationPoint, LoaderCircle, Mail, X } from 'lucide-react';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { PeoplePicker } from '@/shared/components/PeoplePicker';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { calendarApi, callsApi, meetingsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { GUEST_LIST_HIDDEN_HINT, GUEST_LIST_ON_SENDS, GUEST_LIST_SHOWN_HINT, splitEmails } from '@/features/calls/GuestAccess';
 import { TakeNotesSwitch, useNotesDefault } from '@/features/calls/notetaker';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatDate } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { RepeatControl, type RepeatDraft } from './RepeatControl';
+import { IconButton } from '@teamup/ui/button';
 import { ScopeDialog } from './ScopeDialog';
 import {
   availableKind,
@@ -53,15 +54,15 @@ const STATE_LABEL: Record<Availability, string> = {
 
 const STATE_STYLE: Record<Availability, string> = {
   free: 'text-muted-foreground',
-  open: 'text-emerald-700 dark:text-emerald-400',
-  focus: 'text-amber-700 dark:text-amber-400',
+  open: 'text-success',
+  focus: 'text-warning-subtle-foreground',
   busy: 'text-destructive',
 };
 
 const SPAN_STYLE = {
   busy: 'bg-primary/60',
-  focus: 'bg-amber-500/80',
-  open: 'bg-emerald-500/40',
+  focus: 'bg-warning/80',
+  open: 'bg-success/40',
 };
 
 /** Scheduling a meeting: when, who, and whether they can make it. Conflicts warn and never refuse. */
@@ -396,14 +397,15 @@ export function ScheduleDialog({
             {guests.map((e) => (
               <li key={e} className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-muted py-0.5 pl-2.5 pr-1 text-xs">
                 <span className="truncate">{e}</span>
-                <button
+                <IconButton
                   type="button"
-                  className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                  aria-label={`Take ${e} off`}
+                  label={`Take ${e} off`}
+                  size="sm"
+                  className="size-5 shrink-0 rounded-full text-muted-foreground hover:bg-background [&_svg]:size-3"
                   onClick={() => setGuests((current) => current.filter((x) => x !== e))}
                 >
-                  <X className="h-3 w-3" />
-                </button>
+                  <X aria-hidden="true" />
+                </IconButton>
               </li>
             ))}
           </ul>
@@ -467,7 +469,7 @@ export function ScheduleDialog({
       )}
 
       {conflicts.length > 0 && (
-        <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-50 p-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+        <div role="status" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-2 text-small text-warning-subtle-foreground">
           <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p className="min-w-0">
             {conflicts
@@ -520,15 +522,15 @@ function PersonRow({
         <span className="flex shrink-0 items-center gap-1">
           <span className={cn('text-xs', state && STATE_STYLE[state])}>{state ? STATE_LABEL[state] : ''}</span>
           {onRemove && (
-            <button
+            <IconButton
               type="button"
-              aria-label={`Remove ${name}`}
-              title={`Remove ${name}`}
-              className="rounded p-0.5 text-muted-foreground hover:bg-accent"
+              label={`Remove ${name}`}
+              size="sm"
+              className="size-6 text-muted-foreground [&_svg]:size-3.5"
               onClick={onRemove}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           )}
         </span>
       </div>

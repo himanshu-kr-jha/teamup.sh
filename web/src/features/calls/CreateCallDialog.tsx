@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PeoplePicker, type Pickable } from '@/shared/components/PeoplePicker';
 import { callsApi, orgApi } from '@/shared/api/client';
@@ -103,7 +103,7 @@ export function CreateCallDialog({ open, onOpenChange, onCreated }: Props) {
           autoFocus
           note={(m) =>
             onLeave(personOf(m.id)) && (
-              <span className="block text-xs text-amber-700 dark:text-amber-400">
+              <span className="block text-xs text-warning">
                 On leave, {backOnText(personOf(m.id)?.until)}; will not be rung
               </span>
             )

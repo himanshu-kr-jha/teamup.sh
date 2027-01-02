@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { LayoutGrid, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button } from '@/shared/components/ui/button';
-import { Tabs, TabsContent, TabsTrigger } from '@/shared/components/ui/tabs';
-import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
+import { Button } from '@teamup/ui/button';
+import { Skeleton } from '@teamup/ui/skeleton';
+import { UNDERLINE_TAB, UNDERLINE_TABS } from './ViewsBar';
+import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
+import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { CreateTaskDialog } from './CreateTaskDialog';
@@ -34,22 +36,22 @@ export function ReportsPage() {
 
   return (
     <Tabs value={tab} onValueChange={params.selectTab} className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 md:gap-3 md:px-6" data-testid="reports-header" aria-busy={isPending}>
-        <h1 className={tabs.length > 1 ? 'hidden text-xl font-bold md:block' : 'text-xl font-bold'}>Reports</h1>
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 pt-2 md:gap-4 md:px-6" data-testid="reports-header" aria-busy={isPending}>
+        <h1 className={tabs.length > 1 ? 'hidden text-page font-semibold md:block' : 'text-page font-semibold'}>Reports</h1>
         {isPending ? (
-          <div className="h-10 min-w-0 flex-1 animate-pulse rounded-md bg-muted md:max-w-md" aria-hidden />
+          <Skeleton className="my-1 h-8 min-w-0 flex-1 md:max-w-md" />
         ) : (
           tabs.length > 1 && (
-            <ScrollTabsList value={tab} aria-label="Reports" wrapperClassName="flex-1 md:flex-none">
+            <ScrollTabsList value={tab} aria-label="Reports" className={UNDERLINE_TABS} wrapperClassName="flex-1 md:flex-none">
               {tabs.map((id) => (
-                <TabsTrigger key={id} value={id}>
+                <TabsTrigger key={id} value={id} className={UNDERLINE_TAB}>
                   {TAB_LABELS[id]}
                 </TabsTrigger>
               ))}
             </ScrollTabsList>
           )
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pb-2">
           <Button asChild variant="outline" size="sm" className="hidden h-9 gap-1.5 md:inline-flex">
             <Link to="/tasks">
               <LayoutGrid className="h-4 w-4" aria-hidden />
@@ -61,11 +63,9 @@ export function ReportsPage() {
               <LayoutGrid className="h-5 w-5" aria-hidden />
             </Link>
           </Button>
-          <Button className="hidden h-9 md:inline-flex" size="sm" onClick={() => setCreateOpen(true)} {...shortcutHint('task.new', 'New task')}>
-            New task
-          </Button>
-          <Button size="icon" className="shrink-0 md:hidden" aria-label="New task" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-5 w-5" />
+          <Button onClick={() => setCreateOpen(true)} aria-label="New task" {...shortcutHint('task.new', 'New task')} className="px-2.5 md:px-4">
+            <Plus aria-hidden="true" />
+            <span className="hidden md:inline">New task</span>
           </Button>
         </div>
       </div>

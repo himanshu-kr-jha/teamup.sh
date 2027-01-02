@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
-import { Tabs, TabsTrigger } from '@/shared/components/ui/tabs';
-import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
-import { Input } from '@/shared/components/ui/input';
+import { Tabs, TabsTrigger } from '@teamup/ui/tabs';
+import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
+import { Input } from '@teamup/ui/input';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { cn } from '@/shared/utils/cn';
@@ -12,6 +12,16 @@ import type { ViewDef } from './boardState';
 import { MAX_SAVED_VIEWS } from './useSavedViews';
 
 const MAX_NAME = 60;
+
+/** A tab with a line under it when chosen, as the canvas draws the views and the report tabs. */
+export const UNDERLINE_TAB =
+  'h-10 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
+/** The row such tabs sit in: no box of its own. */
+export const UNDERLINE_TABS = 'h-10 gap-1 rounded-none bg-transparent p-0';
+/** A phone's views: round pills, the chosen one filled, as the phone board draws them. */
+const PILL_TAB =
+  'h-9 shrink-0 gap-1.5 rounded-full border border-border bg-background px-3.5 text-sm font-semibold text-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-foreground data-[state=active]:text-background data-[state=active]:shadow-none';
+const PILL_TABS = 'h-auto gap-1.5 rounded-none bg-transparent p-0';
 
 /**
  * The ready-made views and the ones somebody saved, as one row: picking one
@@ -30,6 +40,7 @@ export function ViewsBar({
   onRevert,
   onRename,
   onDelete,
+  pills = false,
 }: {
   views: ViewDef[];
   saved: ViewDef[];
@@ -44,6 +55,8 @@ export function ViewsBar({
   onRevert: () => void;
   onRename: (id: string, name: string) => Promise<void>;
   onDelete: (id: string) => void;
+  /** A phone: pills, and no Save view button (saving a view is for a computer). */
+  pills?: boolean;
 }) {
   const [naming, setNaming] = useState<{ id?: string; name: string } | null>(null);
   const [confirming, setConfirming] = useState<ViewDef | null>(null);
@@ -54,15 +67,21 @@ export function ViewsBar({
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Tabs value={active} onValueChange={onPick} className="min-w-0">
-        <ScrollTabsList value={active} aria-label="Views" className="h-9 p-0.5" wrapperClassName="min-w-0">
+        <ScrollTabsList value={active} aria-label="Views" className={pills ? PILL_TABS : UNDERLINE_TABS} wrapperClassName="min-w-0">
           {[...views, ...saved].map((view) => (
-            <TabsTrigger key={view.id} value={view.id} className="h-8 gap-1.5 px-3 py-1 text-sm" data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
+            <TabsTrigger
+              key={view.id}
+              value={view.id}
+              // An underline under the chosen view, as the canvas draws it, rather than a raised chip.
+              className={pills ? PILL_TAB : UNDERLINE_TAB}
+              data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
               <span className={cn(!view.builtIn && 'max-w-[10rem] truncate')}>{view.name}</span>
               {counts[view.id] !== undefined && (
                 <span
                   className={cn(
-                    'rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
-                    (counts[view.id] ?? 0) > 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-background/70 text-muted-foreground'
+                    'tabular-nums',
+                    pills ? 'text-sm font-semibold' : 'text-caption font-semibold',
+                    pills ? '' : (counts[view.id] ?? 0) > 0 ? 'text-destructive' : 'text-muted-foreground'
                   )}
                   aria-label={`${counts[view.id]} tasks`}
                 >
@@ -101,7 +120,7 @@ export function ViewsBar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : (
+      ) : pills ? null : (
         <Button
           variant="ghost"
           size="sm"

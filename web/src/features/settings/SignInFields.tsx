@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { EmailAddress } from '@/shared/components/EmailAddress';
@@ -99,7 +99,7 @@ export function SignInFields({
           </Button>
         )}
         {sent && (
-          <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400 [overflow-wrap:anywhere]">
+          <p role="status" className="text-small text-success [overflow-wrap:anywhere]">
             {sent}
           </p>
         )}

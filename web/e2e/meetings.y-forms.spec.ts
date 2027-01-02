@@ -1,5 +1,6 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { expect, test, openTasks, type Session } from './support/fixtures';
+import { sectionLink } from './support/settings';
 
 // product-gaps-dec section 2: the server decides what is wrong with a field
 // once, and the form shows it under that field.
@@ -45,7 +46,8 @@ const refuseField = (status: number, field: string, message: string) => (route: 
 
 async function openNewChannel(page: Page) {
   await page.goto('/chat');
-  await page.getByRole('button', { name: 'New Channel' }).click();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('menuitem', { name: 'New channel' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Name')).toBeVisible();
   return dialog;
@@ -122,7 +124,7 @@ test.describe('field errors from the server', () => {
 
     // New team.
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Teams' }).click();
+    await sectionLink(page, 'Teams').click();
     await page.getByRole('button', { name: 'New team' }).click();
     dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill(`Team ${stamp()}`);
@@ -146,7 +148,7 @@ test.describe('field errors from the server', () => {
     await page.keyboard.press('Escape');
 
     // New role.
-    await page.getByRole('tab', { name: 'Roles' }).click();
+    await sectionLink(page, 'Roles').click();
     await page.getByRole('button', { name: 'New role' }).click();
     dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill(`Role ${stamp()}`);
@@ -158,24 +160,24 @@ test.describe('field errors from the server', () => {
     await page.keyboard.press('Escape');
 
     // Organization name.
-    await page.getByRole('tab', { name: 'Appearance' }).click();
-    const card = page.getByRole('tabpanel').filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
+    await sectionLink(page, 'Appearance and logo').click();
+    const card = page.getByRole('region', { name: 'Appearance and logo', exact: true }).filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
     await page.route('**/api/org', (route) =>
       route.request().method() === 'PATCH' ? refuseField(400, 'name', word('organization name'))(route) : route.continue()
     );
     const orgName = card.getByLabel('Name', { exact: true });
     await orgName.fill(`Org ${stamp()}`);
-    await card.getByRole('button', { name: 'Save', exact: true }).first().click();
+    await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save changes' }).click();
     await saidUnder(card, orgName, word('organization name'));
 
     // Settings > Profile.
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await page.route('**/api/users/*', (route) =>
       route.request().method() === 'PATCH' ? refuseField(400, 'name', word('display name'))(route) : route.continue()
     );
     const display = page.getByLabel('Display name');
     await display.fill(`Olivia ${stamp()}`);
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await saidUnder(page, display, word('display name'));
 
     forgive(olivia, /status of (400|409)/);

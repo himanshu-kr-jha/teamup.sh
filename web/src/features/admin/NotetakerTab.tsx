@@ -1,15 +1,15 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, LoaderCircle, NotebookPen } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { SaveBar } from '@teamup/ui/save-bar';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { notetakerApi, type NotetakerSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 interface Form {
   enabled: boolean;
@@ -105,6 +105,14 @@ export function NotetakerTab() {
   if (error) return <p className="text-sm text-destructive">{apiErrorMessage(error, 'Could not load the note-taker settings.')}</p>;
 
   const own = form.llmProvider === 'openai-compatible';
+  // The switch and Which calls save at once; the services below wait for the Save bar.
+  const base = formOf(saved);
+  const changed = [
+    ...(form.sttKey ? ['Sarvam key'] : []),
+    ...(form.sttModel !== base.sttModel || form.sttLanguage !== base.sttLanguage || form.sttBaseUrl !== base.sttBaseUrl ? ['Transcription'] : []),
+    ...(form.llmProvider !== base.llmProvider || form.llmModel !== base.llmModel || form.llmBaseUrl !== base.llmBaseUrl ? ['Minutes model'] : []),
+    ...(form.llmKey ? ['Model key'] : []),
+  ];
 
   return (
     <Card>
@@ -134,7 +142,7 @@ export function NotetakerTab() {
               </Label>
               <p className="mt-1 text-sm text-muted-foreground" data-testid="notetaker-state">
                 {saved?.ready ? (
-                  <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                  <span className="flex items-center gap-1 text-success">
                     <CircleCheck className="h-4 w-4" aria-hidden="true" />
                     On, and ready.
                   </span>
@@ -271,10 +279,7 @@ export function NotetakerTab() {
               {problem}
             </p>
           )}
-          <Button type="submit" disabled={saving}>
-            {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-            Save
-          </Button>
+          <SaveBar dirty={changed.length > 0} changed={changed} saving={saving} onSave={() => save()} onDiscard={() => setForm(formOf(saved))} />
           <p className="text-xs text-muted-foreground">
             What people say is sent to Sarvam to be written down, and the transcript to the model you choose to write
             the minutes. Transcripts and minutes are kept with the call, readable by the people who were in it and by

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { CircleCheck, LoaderCircle, X, CircleX } from 'lucide-react';
+import { IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { PANEL_CLOSE_MS, closesBySelf } from './drive';
 import { useUploads, type UploadRow } from './uploads';
@@ -19,7 +20,7 @@ function Row({ row, onCancel }: { row: UploadRow; onCancel: () => void }) {
     <li data-testid="upload-row" data-name={row.name} data-status={row.status} className="space-y-1 px-3 py-2">
       <div className="flex items-center gap-2">
         {row.status === 'done' ? (
-          <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
         ) : row.status === 'failed' ? (
           <CircleX className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
         ) : row.status === 'uploading' ? (
@@ -32,15 +33,9 @@ function Row({ row, onCancel }: { row: UploadRow; onCancel: () => void }) {
         </span>
         <span className="shrink-0 text-xs text-muted-foreground">{STATUS_WORDS[row.status]}</span>
         {going && (
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label={`Cancel upload of ${row.name}`}
-            title="Cancel"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <IconButton label={`Cancel upload of ${row.name}`} title="Cancel" size="sm" onClick={onCancel} className="text-muted-foreground">
+            <X aria-hidden="true" />
+          </IconButton>
         )}
       </div>
       {going && (
@@ -105,15 +100,9 @@ export function UploadPanel() {
     >
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{heading}</h2>
-        <button
-          type="button"
-          onClick={close}
-          aria-label="Close uploads"
-          title="Close"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <IconButton label="Close uploads" title="Close" size="sm" onClick={close} className="text-muted-foreground">
+          <X aria-hidden="true" />
+        </IconButton>
       </div>
       <ul className="min-h-0 divide-y divide-border overflow-y-auto">
         {rows.map((row) => (

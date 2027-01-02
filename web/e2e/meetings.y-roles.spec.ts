@@ -1,5 +1,6 @@
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
+import { sectionLink, memberRow, memberAction, memberMenuButton } from './support/settings';
 
 // A role made on the Roles screen from a checklist of permissions does what
 // its boxes say: the person given it sees and can use exactly that, and
@@ -15,7 +16,7 @@ test.describe('roles', () => {
       // The owner makes a role from the checklist.
       const olivia = await as('owner');
       await olivia.page.goto('/organization');
-      await olivia.page.getByRole('tab', { name: 'Roles' }).click();
+      await sectionLink(olivia.page, 'Roles').click();
       await olivia.page.getByRole('button', { name: 'New role' }).click();
       const dialog = olivia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill(roleName);
@@ -33,9 +34,9 @@ test.describe('roles', () => {
       await expect(row).toContainText('Change organization settings, Manage members');
 
       // And gives it to Alice from the Members tab, choosing from a list that says what each role does.
-      await olivia.page.getByRole('tab', { name: 'Members' }).click();
-      const alicesRow = olivia.page.locator('div.rounded-lg', { hasText: 'alice@e2e.test' }).last();
-      await alicesRow.getByRole('button', { name: 'Assign role' }).click();
+      await sectionLink(olivia.page, 'Members').click();
+      const alicesRow = memberRow(olivia.page, 'alice@e2e.test');
+      await memberAction(olivia.page, 'Alice Archer', 'Assign role');
       await olivia.page.getByRole('dialog').getByLabel('Role').click();
       await olivia.page.getByRole('option', { name: new RegExp(roleName) }).click();
       await olivia.page.getByRole('dialog').getByRole('button', { name: 'Assign role' }).click();
@@ -46,11 +47,14 @@ test.describe('roles', () => {
       // Alice now has exactly that: the settings and the members, not the roles.
       const alice = await as('alice');
       await alice.page.goto('/organization');
-      await expect(alice.page.getByRole('tab', { name: 'Email' })).toBeVisible();
-      await expect(alice.page.getByRole('tab', { name: 'Meeting notes' })).toHaveCount(0);
+      await expect(sectionLink(alice.page, 'Email')).toBeVisible();
+      await expect(sectionLink(alice.page, 'Meeting notes')).toHaveCount(0);
       await expect(alice.page.getByRole('button', { name: 'Add member' })).toBeVisible();
-      await expect(alice.page.getByRole('button', { name: 'Assign role' })).toHaveCount(0);
-      await alice.page.getByRole('tab', { name: 'Roles' }).click();
+      await memberMenuButton(alice.page, 'Pat Platform').click();
+      await expect(alice.page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
+      await expect(alice.page.getByRole('menuitem', { name: 'Assign role' })).toHaveCount(0);
+      await alice.page.keyboard.press('Escape');
+      await sectionLink(alice.page, 'Roles').click();
       await expect(alice.page.getByRole('button', { name: 'New role' })).toHaveCount(0);
       const aliceApi = await apiAs('alice');
       expect(await aliceApi.status('get', '/org/mail')).toBe(200);
@@ -64,7 +68,7 @@ test.describe('roles', () => {
       await owner.post(`/users/${idOf('sam')}/roles`, { roleId: keeper.id });
       const sam = await as('sam');
       await sam.page.goto('/organization');
-      await sam.page.getByRole('tab', { name: 'Roles' }).click();
+      await sectionLink(sam.page, 'Roles').click();
       await sam.page.getByRole('button', { name: 'New role' }).click();
       const samDialog = sam.page.getByRole('dialog');
       await expect(samDialog.getByRole('checkbox', { name: /^Change organization settings/ })).toBeDisabled();
@@ -75,8 +79,8 @@ test.describe('roles', () => {
       await expect(samDialog.getByTestId('permission-count')).toHaveText('2 of 18');
       await sam.page.keyboard.press('Escape');
       // And the admin and owner roles are not offered to hand out.
-      await sam.page.getByRole('tab', { name: 'Members' }).click();
-      await sam.page.locator('div.rounded-lg', { hasText: 'ann@e2e.test' }).last().getByRole('button', { name: 'Assign role' }).click();
+      await sectionLink(sam.page, 'Members').click();
+      await memberAction(sam.page, 'Ann Idle', 'Assign role');
       await sam.page.getByRole('dialog').getByLabel('Role').click();
       await expect(sam.page.getByRole('option', { name: /^admin/ })).toHaveCount(0);
       await expect(sam.page.getByRole('option', { name: /^owner/ })).toHaveCount(0);

@@ -69,7 +69,7 @@ async function bubble(message: ReturnType<typeof botMessage>, canDeleteBot = fal
 }
 
 async function openMenu(host: HTMLElement) {
-  const trigger = host.querySelector<HTMLElement>('button[aria-label="Message actions"]')!;
+  const trigger = host.querySelector<HTMLElement>('button[aria-label="More actions"]')!;
   await act(async () => {
     trigger.focus();
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));

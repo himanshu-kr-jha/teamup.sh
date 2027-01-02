@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Check, Clock, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserMinus, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { byName } from '@/shared/utils/peopleSearch';
@@ -22,7 +22,7 @@ import {
   type RepoAccess,
 } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 
 const LEVELS: Array<{ value: AccessLevel; label: string; hint: string }> = [
@@ -33,11 +33,11 @@ const LEVELS: Array<{ value: AccessLevel; label: string; hint: string }> = [
 const PROVIDER: Record<string, string> = { github: 'GitHub', bitbucket: 'Bitbucket' };
 
 const REPO_STATUS: Record<RepoAccess['status'], { label: string; tone: string }> = {
-  granted: { label: 'has access', tone: 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/50' },
-  invited: { label: 'invited on GitHub', tone: 'text-amber-800 bg-amber-50 dark:text-amber-200 dark:bg-amber-950/50' },
-  failed: { label: 'not given', tone: 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/50' },
+  granted: { label: 'has access', tone: 'text-success bg-success-subtle' },
+  invited: { label: 'invited on GitHub', tone: 'text-warning-subtle-foreground bg-warning-subtle' },
+  failed: { label: 'not given', tone: 'text-destructive bg-destructive-subtle' },
   revoked: { label: 'removed', tone: 'text-muted-foreground bg-muted' },
-  existing: { label: 'already has access', tone: 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/50' },
+  existing: { label: 'already has access', tone: 'text-success bg-success-subtle' },
   none: { label: 'no access yet', tone: 'text-muted-foreground bg-muted' },
 };
 
@@ -151,19 +151,20 @@ export function MyProjectAccess({ project, userId }: { project: Project; userId?
           <legend className="text-sm font-medium">What do you need?</legend>
           <div className="grid grid-cols-2 gap-2">
             {LEVELS.map((l) => (
-              <button
+              <Button
                 key={l.value}
                 type="button"
+                variant="outline"
                 aria-pressed={level === l.value}
                 onClick={() => setLevel(l.value)}
                 className={cn(
-                  'flex flex-col justify-start rounded-md border p-2 text-left text-sm transition-colors',
-                  level === l.value ? 'border-primary bg-primary/10' : 'border-input hover:bg-accent'
+                  'h-auto flex-col items-start justify-start gap-0 whitespace-normal p-2 text-left shadow-none',
+                  level === l.value ? 'border-primary bg-primary-subtle hover:bg-primary-subtle' : 'border-input'
                 )}
               >
                 <span className="font-medium">{l.label}</span>
-                <span className="text-xs text-muted-foreground">{l.hint}</span>
-              </button>
+                <span className="text-xs font-normal text-muted-foreground">{l.hint}</span>
+              </Button>
             ))}
           </div>
         </fieldset>
@@ -172,7 +173,7 @@ export function MyProjectAccess({ project, userId }: { project: Project; userId?
           <Textarea id="accessReason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Working on the sign-in fix" />
         </div>
         {data.unlinked.length > 0 && (
-          <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-50 p-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+          <p role="alert" className="rounded-md border border-warning/25 bg-warning-subtle p-2 text-sm text-warning-subtle-foreground">
             Link your {data.unlinked.map((p) => PROVIDER[p]).join(' and ')} account in{' '}
             <Link to="/settings" className="font-medium underline">
               Settings
@@ -331,7 +332,7 @@ export function ProjectAccessDialog({ project, onClose }: { project: Project | n
 function RequestRow({ request, busy, onApprove, onDecline }: { request: AccessRequest; busy: boolean; onApprove: () => void; onDecline: () => void }) {
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
-      <PersonAvatar userId={request.userId} name={request.userName} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+      <PersonAvatar userId={request.userId} name={request.userName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
       <div className="min-w-0 flex-1">
         <p>
           <span className="font-medium">{request.userName}</span> asks for <span className="font-medium">{request.level}</span> access
@@ -359,7 +360,7 @@ function GrantRow({ grant, busy, onRevoke }: { grant: AccessGrant; busy: boolean
   return (
     <li className="space-y-2 rounded-md border border-border p-2">
       <div className="flex flex-wrap items-center gap-2">
-        <PersonAvatar userId={grant.userId} name={grant.userName} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+        <PersonAvatar userId={grant.userId} name={grant.userName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
         <div className="min-w-0 flex-1">
           <p>
             <span className="font-medium">{grant.userName}</span> · {grant.level}

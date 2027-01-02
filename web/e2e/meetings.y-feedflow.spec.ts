@@ -20,6 +20,7 @@ import {
 import { WEBHOOK_SECRET, fakeGitHub } from './support/github';
 import { layoutProblems } from './support/layout';
 import { apiAs, idOf } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // Feeds stages 2 to 4 together, as people meet them: an admin connects GitHub
 // and makes feeds in a channel's settings, GitHub, GitLab, Tekton, Harbor and a
@@ -59,7 +60,7 @@ async function openThread(page: Page, event: string) {
 /** Opens a channel's settings at its Feeds tab, as one of its admins. */
 async function feedsTab(page: Page, channelId: string) {
   await page.goto(`/chat/${channelId}`);
-  await page.getByRole('button', { name: 'Channel settings' }).click();
+  await page.getByRole('button', { name: 'Channel details' }).click();
   const settings = page.getByRole('dialog');
   await settings.getByRole('tab', { name: 'Feeds' }).click();
   return settings;
@@ -156,7 +157,7 @@ test.describe.serial('feeds from code to deploy', () => {
     test.setTimeout(120_000);
     const o = await as('owner');
     await o.page.goto('/organization');
-    await o.page.getByRole('tab', { name: 'Integrations' }).click();
+    await sectionLink(o.page, 'Integrations').click();
     await o.page.getByLabel('GitHub organization').fill('cognecto');
     await o.page.getByRole('button', { name: 'Connect GitHub' }).click();
     await expect(o.page.getByText('Connected to cognecto, seeing 2 repositories.')).toBeVisible({ timeout: 20_000 });
@@ -356,7 +357,7 @@ test.describe.serial('feeds from code to deploy', () => {
   test('5b. a member’s own GitHub feed follows only a repository she can see, never every one', async ({ as }) => {
     const s = await as('alice');
     const page = s.page;
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await page.getByTestId('my-feeds').getByRole('button', { name: 'New feed' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(`Alice code ${suffix}`);
@@ -390,7 +391,7 @@ test.describe.serial('feeds from code to deploy', () => {
       await page.goto(`/chat/${releaseFlow}`);
       await expect(cardFor(page, 'pull.opened').first()).toHaveAttribute('data-change', 'deployed');
       await shoot(page, `flow-thread-root-${v.tag}`, phone);
-      const conversations = page.getByRole('link', { name: 'Conversations', exact: true });
+      const conversations = page.getByRole('navigation', { name: 'Conversations', exact: true });
       if (!phone) await expect(conversations).toBeVisible();
       const thread = await openThread(page, 'pull.opened');
       await expect(thread.getByTestId('feed-card')).toHaveCount(6);
@@ -426,7 +427,7 @@ test.describe.serial('a plain member’s own feed', () => {
   test('8. a member who is no admin makes a feed for herself in Settings, and its events reach her own feed conversation', async ({ as }) => {
     const s = await as('alice');
     const page = s.page;
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     const mine = page.getByTestId('my-feeds');
     await mine.getByRole('button', { name: 'New feed' }).click();
     const dialog = page.getByRole('dialog');
@@ -462,7 +463,7 @@ test.describe.serial('a plain member’s own feed', () => {
   for (const v of VIEWS) {
     test(`9. her feeds in Settings ${v.tag}`, async ({ as }) => {
       const s = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
-      await s.page.goto('/settings');
+      await s.page.goto('/settings?tab=profile');
       const mine = s.page.getByTestId('my-feeds');
       await mine.scrollIntoViewIfNeeded();
       await expect(mine.getByTestId('feed-row')).toHaveCount(1);

@@ -1,9 +1,5 @@
-import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+/** The one class-joining helper, the same one the pieces in @teamup/ui use. */
+export { cn } from '@teamup/ui/cn';
 
 export function formatDate(date: Date | string | number): string {
   const d = new Date(date);

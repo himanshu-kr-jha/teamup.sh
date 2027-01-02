@@ -7,8 +7,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { FieldErrorsProvider, useFieldErrors } from './FieldErrors';
 
 /** Thrown from onSubmit to keep the dialog open without an error: nothing was attempted. */
@@ -32,6 +32,8 @@ interface FormDialogProps {
   destructive?: boolean;
   /** Absent for a plain confirmation, where the title and description say it all. */
   children?: ReactNode;
+  /** Extra classes for the dialog, such as a call's own dark for one opened from a call. */
+  className?: string;
 }
 
 /**
@@ -49,6 +51,7 @@ export function FormDialog({
   disabledReason,
   destructive,
   children,
+  className,
 }: FormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -99,7 +102,7 @@ export function FormDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent>
+      <DialogContent className={className}>
         <form ref={form} onSubmit={handleSubmit} className="space-y-4">
           <FieldErrorsProvider api={fields.api}>
             <DialogHeader>

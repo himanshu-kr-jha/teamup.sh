@@ -7,7 +7,7 @@ import { apiAs, at, dayParam, iso, idOf, passPrejoin, sql, waitForLog } from './
 // height of the time they were really there (reported 20 November 2026).
 
 /** The day grid's scale, as CalendarGrid draws it. */
-const HOUR_HEIGHT = 56;
+const HOUR_HEIGHT = 64;
 /** The shortest an event is drawn, in minutes, as layout.ts's MIN_EVENT_MINUTES. */
 const MIN_EVENT_MINUTES = 20;
 const heightOf = (minutes: number) => (Math.max(minutes, MIN_EVENT_MINUTES) / 60) * HOUR_HEIGHT - 2;
@@ -15,8 +15,8 @@ const heightOf = (minutes: number) => (Math.max(minutes, MIN_EVENT_MINUTES) / 60
 const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
 
 async function joinStandUp(page: Page, name: string) {
-  await page.goto('/calls');
-  await page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: `Join ${name}` }).click();
+  await page.goto('/meetings/standups');
+  await page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: `Join ${name}` }).click();
   await passPrejoin(page);
   await expect(inACall(page)).toBeVisible({ timeout: 30_000 });
 }

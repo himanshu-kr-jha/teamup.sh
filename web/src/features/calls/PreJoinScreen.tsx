@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createLocalVideoTrack, type LocalVideoTrack } from 'livekit-client';
 import { TriangleExclamationPoint, CalendarClock, LoaderCircle, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { JOIN_EARLY_MINUTES } from '@/features/calendar/layout';
@@ -76,6 +76,7 @@ export function PreJoinScreen({
   call,
   lobby,
   onJoin,
+  backTo = '/calls',
 }: {
   /** The call, once there is one: a standing meeting's day is opened only by Join. */
   callId?: string;
@@ -84,6 +85,8 @@ export function PreJoinScreen({
   lobby: Exclude<LobbyKind, 'missed'>;
   /** A promise that rejects puts the screen back as it was, to try again. */
   onJoin: (choice: JoinChoice) => void | Promise<void>;
+  /** Where Back goes: the list this call was chosen from. */
+  backTo?: string;
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -197,13 +200,13 @@ export function PreJoinScreen({
       <div className="mx-auto grid w-full max-w-6xl gap-x-8 gap-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:py-12">
         {/* Your camera, as the others will see it. */}
         <section aria-label="Your camera" className="min-w-0 lg:col-start-1 lg:row-start-1">
-          <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-slate-900 shadow-sm ring-1 ring-border">
+          <div className="dark relative aspect-video w-full overflow-hidden rounded-2xl bg-secondary text-foreground shadow-raised ring-1 ring-border">
             {camera.track ? (
               <PreviewVideo track={camera.track} />
             ) : (
               // Centred in the space above the buttons along the bottom, which covered
               // "Your camera is off" on a phone.
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-slate-200">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-muted-foreground">
                 {choice.camera && !elsewhere ? (
                   <>
                     <LoaderCircle className="h-7 w-7 animate-spin" aria-hidden="true" />
@@ -215,7 +218,7 @@ export function PreJoinScreen({
                       name={user?.name}
                       src={user?.avatarUrl}
                       className="h-16 w-16 sm:h-20 sm:w-20"
-                      fallbackClassName="bg-slate-700 text-lg text-white sm:text-xl"
+                      fallbackClassName="bg-primary-subtle text-lg text-primary-subtle-foreground sm:text-xl"
                       decorative
                     />
                     <p className="text-sm">
@@ -225,9 +228,10 @@ export function PreJoinScreen({
                 )}
               </div>
             )}
-            <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/60 to-transparent px-3 pb-3 pt-8">
-              <button
+            <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 px-3 pb-3 pt-8">
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={toggleMic}
                 aria-label={micLabel}
                 aria-pressed={choice.mic}
@@ -235,9 +239,10 @@ export function PreJoinScreen({
                 className={previewButtonClass(false, !choice.mic)}
               >
                 {choice.mic ? <Mic className="h-5 w-5" aria-hidden="true" /> : <MicOff className="h-5 w-5" aria-hidden="true" />}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={toggleCamera}
                 aria-label={camLabel}
                 aria-pressed={choice.camera}
@@ -245,7 +250,7 @@ export function PreJoinScreen({
                 className={previewButtonClass(false, !choice.camera)}
               >
                 {choice.camera ? <Video className="h-5 w-5" aria-hidden="true" /> : <VideoOff className="h-5 w-5" aria-hidden="true" />}
-              </button>
+              </Button>
               <BackgroundPicker variant="preview" />
             </div>
           </div>
@@ -309,7 +314,7 @@ export function PreJoinScreen({
               )}
               {lobby === 'early' && !started ? 'Join now' : 'Join'}
             </Button>
-            <Button size="lg" variant="outline" className="px-6" onClick={() => navigate('/calls')}>
+            <Button size="lg" variant="outline" className="px-6" onClick={() => navigate(backTo)}>
               Back
             </Button>
           </div>

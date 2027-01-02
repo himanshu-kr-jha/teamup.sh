@@ -1,63 +1,52 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
-  Hash, Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessageSquare, User,
-  Megaphone, EllipsisVertical, Pencil, Trash, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
-  MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
-  HardDrive, Upload, Bot, Ellipsis, EyeOff,
+  Send, Paperclip, FaceSlightlySmiling, Info, ChevronLeft, MessagesSquare, Megaphone, X, ArrowDown,
+  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
-import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/composer';
+import { FormatBar, useFormatting } from '@/shared/richText/composer';
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
 import { learnFrom } from '@/shared/wordSuggestions/store';
-import { canShare, copyFormatted, shareText } from '@/shared/richText/share';
-import { Button } from '@/shared/components/ui/button';
+
+import { Button, IconButton } from '@teamup/ui/button';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { NotifyMenu } from './NotifyMenu';
 import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
-import { cn, formatRelativeTime } from '@/shared/utils/cn';
+import { cn } from '@/shared/utils/cn';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dropdown-menu';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { typingText, useTypingAnnouncer, useTypingIn } from './typing';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { callsApi, channelsApi, filesApi } from '@/shared/api/client';
 import { useUpload, type UploadedFile } from '@/features/files/useUpload';
-import { useToast, useToastStore } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { ImageGallery } from '@/features/files/ImageGallery';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { pastedAttachments } from '@/features/files/pasted';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
-import { downloadAttachment } from '@/features/files/download';
-import { useRiskyDownload } from '@/features/files/RiskyDownload';
-import { plainText } from '@/shared/richText/format';
-import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, useForward, type ForwardableMessage } from './ForwardDialog';
-import { MentionSuggestions, MessageText, useMentionables } from './MentionUI';
-import { insertMention, mentionQuery, suggestPeople, type Mentionable } from './mentions';
+import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, type ForwardableMessage } from './ForwardDialog';
+import { MentionSuggestions, useMentionables } from './MentionUI';
+import { insertMention, mentionQuery, startMention, suggestPeople, type Mentionable } from './mentions';
 import { VideoNoteDialog, VoiceRecorder } from './Recorder';
 import { ChannelSettingsDialog } from './ChannelSettingsDialog';
 import { NewDirectMessageDialog } from './NewDirectMessageDialog';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useUIStore } from '@/shared/store';
+import { FocusViewButtons } from '@/features/layout/FrameKeys';
 import { CreateChannelDialog } from './CreateChannelDialog';
-import { usePresence, type PresenceStatus } from '@/features/presence/usePresence';
+import { usePresence } from '@/features/presence/usePresence';
 import { PresenceDot, presenceLabel } from '@/features/presence/PresenceDot';
 import { OnLeaveBanner, OnLeaveCallDialog } from '@/features/presence/OnLeaveNotice';
 import { backOnText, onLeave } from '@/features/presence/leaveNotice';
@@ -66,78 +55,36 @@ import {
   bumpReplyCount,
   mergeReplies,
   partitionThreads,
-  replyCountLabel,
   threadIdOf,
 } from './threads';
 import {
   QUICK_EMOJI,
   applyReaction,
   hasReacted,
-  reactionSummary,
-  summariseReactions,
   type ReactionMap,
 } from './reactions';
-import { callEventView } from './callEvent';
-import { MailCardView } from '@/features/mail/MailCardView';
-import { mailCardPreview, parseMailCard } from '@/features/mail/mailLinks';
 import { applyReadReceipt, type ReadReceipt } from './readReceipts';
 import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
-import { applyDelete, applyEdit, applyFileRemoved, isEditFrame } from './liveChanges';
-import { refreshStorage, storageApi } from '@/features/storage/api';
+import { applyDelete, applyEdit, isEditFrame } from './liveChanges';
+import { refreshStorage } from '@/features/storage/api';
 import { byRecentActivity, touchConversation } from './conversationOrder';
-import { canHide, listedConversations, withHidden, withShown } from './hidden';
-import { useStillChangeable } from './changeWindow';
+import { listedConversations, withHidden, withShown } from './hidden';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
-import { FeedCard } from '@/features/feeds/FeedCard';
-import { authorKey, botActions, isBotMessage } from '@/features/feeds/botMessage';
+import { authorKey, isBotMessage } from '@/features/feeds/botMessage';
 import { watchCardUpdates } from '@/features/feeds/liveCard';
-import type { BotAuthor, FeedCardData } from '@/features/feeds/types';
 import { PERMS, can } from '@/shared/permissions';
 
-interface Message {
-  id: string;
-  channelId: string;
-  userId: string;
-  userName: string;
-  userAvatar?: string;
-  content: string;
-  attachments: any[];
-  /** The thread root this is a reply to. Absent on a top-level message. */
-  replyTo?: string;
-  /** Passed on from another conversation. */
-  forwarded?: boolean;
-  /** How many replies hang off this message. Only ever set on a root. */
-  replyCount?: number;
-  /** When this message's thread last moved. */
-  lastReplyAt?: string;
-  reactions: Record<string, string[]>;
-  createdAt: string;
-  editedAt?: string;
-  deletedAt?: string;
-  /** How many other people in the channel have read it. */
-  readCount?: number;
-  /**
-   * "user" for something somebody wrote, "event" for something that happened
-   * (a missed call, say), "mail_card" for a mail somebody shared (its content
-   * is the card as JSON) and "bot" for something a feed posted. Absent on
-   * older messages, which are all "user".
-   */
-  kind?: string;
-  /** Who a "bot" message is from. There is no person: its userId is the nil one. */
-  bot?: BotAuthor;
-  /** What a feed posted, drawn as a card. */
-  card?: FeedCardData;
-  pending?: boolean;
-  /**
-   * The id it was drawn under while sending, kept once the server's id replaces
-   * it, so its row stays the same row: a menu opened on a message that was
-   * still sending stays open, and offers Forward once it has gone.
-   */
-  clientKey?: string;
-}
+import { FOUND_LIT_MS, type Message } from './types';
+import { MessageBubble, CallEvent, DaySeparator, NewMessagesLine, sameDay } from './MessageRow';
+import { firstNewMessageId } from './newMessages';
+import { ThreadPanel } from './ThreadPanel';
+import { ConversationList } from './ConversationList';
+
+export { MessageBubble } from './MessageRow';
+
 
 /**
  * How long to wait before telling the server how far somebody has read.
@@ -147,8 +94,6 @@ interface Message {
  */
 const READ_MARKER_DELAY_MS = 1500;
 
-/** How long a found message stays lit. */
-const FOUND_LIT_MS = 3000;
 
 export function ChatPage() {
   const narrowComposer = useMediaQuery('(max-width: 639px)');
@@ -157,6 +102,10 @@ export function ChatPage() {
   const { on, state: wsState } = useWebSocket();
   const queryClient = useQueryClient();
   const { activeChannelId, setActiveChannelId } = useUIStore();
+  // Focus view hides the conversations too, until its header button brings them back.
+  const focusView = useUIStore((s) => s.focusView);
+  const listHidden = useUIStore((s) => s.focusView && !s.focusListShown);
+  const setFullScreenPage = useUIStore((s) => s.setFullScreenPage);
   const params = useParams<{ channelId?: string }>();
   // A message found by search, or linked to: /chat/:channelId?message=<id>.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -203,6 +152,13 @@ export function ChatPage() {
   }, []);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelId = params.channelId || activeChannelId;
+  // On a phone an open conversation takes the whole screen: its own back
+  // button, no top bar and no tabs, as the board draws it.
+  const conversationFullScreen = narrowComposer && !!channelId && !showSidebar;
+  useEffect(() => {
+    setFullScreenPage(conversationFullScreen);
+    return () => setFullScreenPage(false);
+  }, [conversationFullScreen, setFullScreenPage]);
 
   // Fetch channels
   const { data: channelsResponse, isLoading: channelsLoading, dataUpdatedAt: channelsUpdatedAt } = useQuery({
@@ -222,7 +178,13 @@ export function ChatPage() {
 
   // The newest page. Everything live — an optimistic send, a message off the
   // socket, the catch-up refetch after a reconnect — lands here.
-  const { data: messagesResponse, isLoading: messagesLoading } = useQuery({
+  const {
+    data: messagesResponse,
+    isLoading: messagesLoading,
+    isFetching: messagesFetching,
+    error: messagesError,
+    refetch: refetchMessages,
+  } = useQuery({
     queryKey: ['messages', channelId],
     // The newest day with anything in it; earlier days come as you scroll up.
     // A whole day reads as one piece, and is usually far less than a fixed
@@ -316,6 +278,29 @@ export function ChatPage() {
    * one rather than trusting it will never be sent one.
    */
   const messages = useMemo(() => partitionThreads(allMessages).timeline, [allMessages]);
+
+  /**
+   * Where "New messages" goes: above the oldest of what was unread when the
+   * conversation was opened. Settled once, when its messages have come, and
+   * kept while it stays open, so the line does not move as more arrive or
+   * vanish the moment it is marked read.
+   */
+  const [newLine, setNewLine] = useState<{ channelId: string; id?: string } | null>(null);
+  // The count is taken the moment the conversation opens: coming back to one
+  // whose messages are already here, it is marked read at once, while the
+  // fresh copy of its messages is still on its way.
+  const unreadNow = channels.find((c: any) => c.id === channelId)?.unreadCount as number | undefined;
+  const [unreadOnOpen, setUnreadOnOpen] = useState<{ channelId: string; count: number } | null>(null);
+  if (channelId && unreadNow !== undefined && unreadOnOpen?.channelId !== channelId) {
+    setUnreadOnOpen({ channelId, count: unreadNow });
+  }
+  const openCount = unreadOnOpen?.channelId === channelId ? unreadOnOpen.count : undefined;
+  useEffect(() => {
+    if (!channelId || newLine?.channelId === channelId) return;
+    if (messagesFetching || openCount === undefined) return;
+    setNewLine({ channelId, id: firstNewMessageId(messages, openCount, user?.id) });
+  }, [channelId, newLine?.channelId, messagesFetching, openCount, messages, user?.id]);
+  const newLineId = newLine?.channelId === channelId ? newLine.id : undefined;
 
   const loadOlder = useCallback(async () => {
     if (!channelId || loadingOlder || reachedTheStart) return;
@@ -549,7 +534,6 @@ export function ChatPage() {
    * and the page leaves it.
    */
   const hidingRef = useRef<string | null>(null);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
   const patchChannels = useCallback(
     (change: (list: any[]) => any[]) =>
       queryClient.setQueryData(['channels'], (old: any) => (old?.data ? { ...old, data: change(old.data) } : old)),
@@ -1278,7 +1262,12 @@ export function ChatPage() {
         ? 'Events from a feed. Read-only.'
       : activeChannel?.type === 'announcement'
         ? 'Announcements: only administrators can post'
-        : `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`;
+        : [
+            `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`,
+            activeChannel?.description,
+          ]
+            .filter(Boolean)
+            .join(' · ');
 
   // Each section with the latest message on top, so whatever is new is the
   // first thing in it, and conversations nobody writes in sink.
@@ -1449,10 +1438,6 @@ export function ChatPage() {
         ? `Drop to attach to your message in #${activeChannel.name}`
         : 'Drop to attach to your message';
 
-  if (channelsLoading) {
-    return <div className="flex h-full items-center justify-center">Loading channels...</div>;
-  }
-
   return (
     <ForwardContext.Provider value={setForwarding}>
     <div className="flex h-full flex-col bg-background">
@@ -1460,183 +1445,40 @@ export function ChatPage() {
       {/* Positioned, so the thread panel's full-screen form on a narrow
           window covers the conversation rather than the whole application. */}
       <div className="relative flex h-full min-w-0">
-        {/* Sidebar */}
-        <aside className={cn(
-          'z-30 w-full shrink-0 border-r border-border bg-card lg:relative lg:w-72',
-          // On a phone this is the whole screen, and only one of the two is
-          // shown at a time. With a thread open beside the conversation, a laptop
-          // has no room for all three: the conversation was squeezed to a third
-          // of the window. The list steps aside until the thread is closed.
-          // showSidebar is the phone's choice; a laptop always starts with it
-          // true, so the thread decides there.
-          showSidebar ? 'block' : 'hidden',
-          openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
-        )}>
-          <div className="flex h-full flex-col">
-            {/* Header */}
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
-              <Link to="/chat" className="text-lg font-semibold">
-                Conversations
-              </Link>
-              <span className="text-xs text-muted-foreground">
-                {/* What the list shows: hidden conversations are not counted. */}
-                {listed.length} open
-              </span>
-            </div>
-
-            {/* Channels and conversations, kept apart: a room and a person
-                are not the same kind of thing. */}
-            <div className="flex-1 overflow-y-auto p-2">
-              {channels.length === 0 && (
-                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                  Nothing here yet. Start a chat or create a channel.
-                </p>
-              )}
-
-              {[
-                // Pinned, with no heading: its name already says it is you.
-                { label: 'Your own chat', items: ownChats, heading: false },
-                { label: 'Channels', items: rooms, heading: true },
-                { label: 'Direct messages', items: directMessages, heading: true },
-              ].map((group) =>
-                group.items.length === 0 ? null : (
-                  <div key={group.label} role="group" aria-label={group.label} className={group.heading ? 'mb-4' : 'mb-2'}>
-                    {group.heading && (
-                      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {group.label}
-                      </p>
-                    )}
-                    <div className="space-y-0.5">
-                      {group.items.map((channel) => {
-                        const active = channel.id === channelId;
-                        const hideable = canHide(channel);
-                        const menuOpen = menuFor === channel.id;
-                        return (
-                          <div
-                            key={channel.id}
-                            className={cn(
-                              'group/row flex w-full items-center rounded-md text-sm transition-colors',
-                              active
-                                ? 'bg-primary text-primary-foreground font-medium'
-                                : cn(
-                                    'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
-                                    menuOpen && 'bg-accent text-accent-foreground'
-                                  )
-                            )}
-                            // Right-click, or a long press on a phone, opens the
-                            // same menu as the ⋯ beside it.
-                            onContextMenu={
-                              hideable
-                                ? (e) => {
-                                    e.preventDefault();
-                                    setMenuFor(channel.id);
-                                  }
-                                : undefined
-                            }
-                          >
-                          <button
-                            data-conversation={channel.id}
-                            aria-current={active ? 'true' : undefined}
-                            onClick={() => handleChannelClick(channel.id)}
-                            className={cn(
-                              'flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                              hideable ? 'pr-1' : 'pr-3'
-                            )}
-                          >
-                            {channel.type === 'dm' ? (
-                              // A conversation with a person shows whether that
-                              // person is around, which is the thing you want to
-                              // know before starting to type.
-                              <span className="relative -my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
-                                <PresenceDot
-                                  status={statusOf(channel.counterpartId)}
-                                  note={personOf(channel.counterpartId)?.note}
-                                  className="absolute -bottom-0.5 -right-0.5 h-2 w-2"
-                                />
-                              </span>
-                            ) : channel.type === 'self' ? (
-                              <span className="-my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
-                              </span>
-                            ) : channel.type === 'feed' ? (
-                              <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
-                            ) : channel.type === 'announcement' ? (
-                              <Megaphone className="h-4 w-4 shrink-0 opacity-70" />
-                            ) : (
-                              <Hash className="h-4 w-4 shrink-0 opacity-70" />
-                            )}
-                            <span className={cn('flex-1 truncate', channel.unreadCount > 0 && !active && 'font-semibold')}>
-                              {channel.name || 'Unnamed'}
-                            </span>
-                            {channel.unreadCount > 0 && (
-                              <span
-                                className={cn(
-                                  'flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-xs font-semibold',
-                                  active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-primary text-primary-foreground'
-                                )}
-                              >
-                                {channel.unreadCount > 9 ? '9+' : channel.unreadCount}
-                              </span>
-                            )}
-                          </button>
-                          {hideable && (
-                            <DropdownMenu modal={false} open={menuOpen} onOpenChange={(open) => setMenuFor(open ? channel.id : null)}>
-                              <DropdownMenuTrigger asChild>
-                                {/* Always in its place, shown on hover or focus, so
-                                    nothing moves when it appears; always shown
-                                    where there is no hover. */}
-                                <button
-                                  type="button"
-                                  aria-label="Conversation actions"
-                                  title="More"
-                                  className={cn(
-                                    'mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
-                                    active ? 'hover:bg-primary-foreground/20' : 'hover:bg-background/70'
-                                  )}
-                                >
-                                  <Ellipsis className="h-4 w-4" aria-hidden="true" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent
-                                align="end"
-                                // Focus moves on to the next conversation instead
-                                // of back to a row that is going away.
-                                onCloseAutoFocus={(e) => {
-                                  if (hidingRef.current === channel.id) e.preventDefault();
-                                }}
-                              >
-                                <DropdownMenuItem onSelect={() => void hideConversation(channel)}>
-                                  <EyeOff className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Hide conversation
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )
-              )}
-            </div>
-
-            {/* New channel button */}
-            <div className="space-y-2 p-2 border-t border-border">
-              <Button variant="outline" className="w-full" onClick={() => setNewChatOpen(true)}>
-                <User className="mr-2 h-4 w-4" />
-                New chat
-              </Button>
-              <Button variant="outline" className="w-full" onClick={() => setCreateChannelOpen(true)}>
-                <MessageSquare className="mr-2 h-4 w-4" />
-                New Channel
-              </Button>
-            </div>
-          </div>
+        {/* The conversations */}
+        <aside
+          className={cn(
+            'z-30 w-full shrink-0 border-r border-border bg-card lg:relative lg:w-64',
+            // On a phone this is the whole screen, and only one of the two is
+            // shown at a time. With a thread open beside the conversation, a laptop
+            // has no room for all three, so the list steps aside until the thread
+            // is closed. showSidebar is the phone's choice; a laptop always starts
+            // with it true, so the thread decides there.
+            showSidebar ? 'block' : 'hidden',
+            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block',
+            // Only with a conversation open: with none, the list is the way to one.
+            listHidden && channelId && 'lg:hidden 2xl:hidden'
+          )}
+        >
+          <ConversationList
+            groups={[
+              { label: 'Your own chat', items: ownChats, heading: false },
+              { label: 'Channels', items: rooms, heading: true },
+              { label: 'Direct messages', items: directMessages, heading: true },
+            ]}
+            activeId={channelId}
+            loading={channelsLoading}
+            statusOf={statusOf}
+            personOf={personOf}
+            onOpen={handleChannelClick}
+            onHide={(c) => void hideConversation(c)}
+            onNewChat={() => setNewChatOpen(true)}
+            onNewChannel={() => setCreateChannelOpen(true)}
+            isHiding={(id) => hidingRef.current === id}
+          />
         </aside>
 
-        {/* Main chat area */}
+        {/* The open conversation */}
         <div
           className={cn(
             'relative flex min-w-0 flex-1 flex-col',
@@ -1645,72 +1487,84 @@ export function ChatPage() {
           {...fileDrop.zoneProps}
         >
           {/* Below the conversation's header, over its messages and the message box. */}
-          <DropOverlay show={fileDrop.dragging} label={dropLabel} className="top-[4.5rem]" testId="chat-drop" />
+          <DropOverlay show={fileDrop.dragging} label={dropLabel} className="top-14" testId="chat-drop" />
           {!channelId ? (
             // Nothing open: say so, rather than a conversation's header and a
             // message box with nowhere to send to.
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground" data-testid="no-conversation">
-              <MessageSquare className="h-12 w-12 opacity-40" aria-hidden="true" />
-              <p className="text-lg font-medium text-foreground">Pick a conversation</p>
-              <p className="text-sm">Choose one on the left, or start a new chat.</p>
+            <div className="flex flex-1 items-center justify-center" data-testid="no-conversation">
+              <EmptyState icon={<MessagesSquare />} title="Pick a conversation">
+                Choose one on the left, or start a new chat.
+              </EmptyState>
             </div>
           ) : (
           <>
-          {/* Channel header */}
-          <div className="flex h-16 items-center gap-2 border-b border-border px-2 md:gap-4 md:px-4">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="shrink-0 lg:hidden"
-                aria-label="Back to conversations"
-                onClick={() => setShowSidebar(true)}
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </Button>
-              {activeChannel?.type === 'dm' || isOwnChat ? (
-                <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="h-9 w-9" />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                  {isFeedConversation ? (
-                    <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
-                  ) : activeChannel?.type === 'announcement' ? (
-                    <Megaphone className="h-5 w-5 text-primary" />
-                  ) : (
-                    <Hash className="h-5 w-5 text-primary" />
-                  )}
-                </div>
-              )}
-              <div className="min-w-0">
-                {/* The name is the part that gives, and it says so with an
-                    ellipsis; a flex row ignores truncate on bare text, so on a
-                    phone a long name was simply cut mid-letter. */}
-                <h2 className="flex min-w-0 items-center gap-2 font-semibold leading-tight">
-                  <span className="truncate">{activeChannel?.name || (channelId ? 'Channel' : 'No channel selected')}</span>
-                  {activeChannel?.type === 'dm' && (
-                    <PresenceDot
-                      status={statusOf(activeChannel?.counterpartId)}
-                      note={personOf(activeChannel?.counterpartId)?.note}
-                    />
-                  )}
-                </h2>
-                <p className="truncate text-sm text-muted-foreground">{channelSubtitle}</p>
-              </div>
+          <header
+            className={cn(
+              'flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4',
+              focusView && 'lg:pl-3'
+            )}
+          >
+            <IconButton
+              label="Back to conversations"
+              className="lg:hidden max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-[1.375rem]"
+              onClick={() => setShowSidebar(true)}
+            >
+              <ChevronLeft />
+            </IconButton>
+            <FocusViewButtons />
+            {(activeChannel?.type === 'dm' || isOwnChat) && (
+              <span className="relative hidden shrink-0 sm:flex">
+                <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="size-8" />
+                {activeChannel?.type === 'dm' && (
+                  <PresenceDot
+                    status={statusOf(activeChannel?.counterpartId)}
+                    note={personOf(activeChannel?.counterpartId)?.note}
+                    className="absolute -bottom-0.5 -right-0.5"
+                  />
+                )}
+              </span>
+            )}
+            {/* The name is the part that gives, with an ellipsis. On a laptop the
+                line about it sits beside the name; on a phone, under it. */}
+            <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+              <h2 className="flex min-w-0 items-center gap-1 text-large font-bold leading-tight">
+                {activeChannel && activeChannel.type !== 'dm' && !isOwnChat && (
+                  <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+                    {isFeedConversation ? (
+                      <Bot className="size-4" />
+                    ) : activeChannel.type === 'announcement' ? (
+                      <Megaphone className="size-4" />
+                    ) : (
+                      '#'
+                    )}
+                  </span>
+                )}
+                <span className="truncate">{activeChannel?.name ?? ''}</span>
+              </h2>
+              <p className="truncate text-caption text-muted-foreground sm:text-small" data-testid="conversation-subtitle">
+                {channelSubtitle}
+                {/* A phone has no line under the message box to say it in. */}
+                {narrowComposer && typists.length > 0 && (
+                  <span> · {typingText(typists.map((id) => firstName(nameOf(id) ?? 'Somebody')))}</span>
+                )}
+              </p>
             </div>
-            <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
+            <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               {/* Nobody to call in your own chat, nor in a conversation with
                   nobody else in it who could answer: a channel of one, or one
                   whose other people have left. The server refuses both. */}
               {!isFeedConversation && !isOwnChat && !activeChannel?.nobodyToCall && (
                 <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Call"
-                  title="Call. Your microphone is on; turn your camera on in the call if you want video."
+                  variant="outline"
+                  size="sm"
+                  aria-label="Start a call"
+                  title="Start a call. Your microphone is on; turn your camera on in the call if you want video."
                   disabled={!activeChannel || startingCall}
                   onClick={counterpartOnLeave ? () => setLeaveCallOpen(true) : startCall}
+                  className="gap-1.5 px-3 max-sm:size-11 max-sm:rounded-full max-sm:border-0 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none max-sm:[&_svg]:size-5"
                 >
-                  <Phone className="h-5 w-5" />
+                  <Video aria-hidden="true" />
+                  <span className="max-sm:hidden">Start a call</span>
                 </Button>
               )}
               {counterpartOnLeave && (
@@ -1722,27 +1576,35 @@ export function ChatPage() {
                 />
               )}
               {/* Your own chat never notifies you, and has no settings. */}
-              {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
+              {!isOwnChat && <NotifyMenu
+                  channelId={activeChannel?.id}
+                  level={activeChannel?.notifyLevel}
+                  className="max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-5"
+                />}
               {!isFeedConversation && !isOwnChat && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Channel settings"
+                <IconButton
+                  label="Channel details"
                   disabled={!activeChannel}
                   onClick={() => setShowSettings(true)}
+                  className="max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-5"
                 >
-                  <Settings className="h-5 w-5" />
-                </Button>
+                  <Info />
+                </IconButton>
               )}
             </div>
-          </div>
+          </header>
 
           {/* Messages */}
           <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             // Room under the last message for the button that goes back to the newest.
-            className={cn('flex-1 space-y-1 overflow-y-auto p-4', reading && 'pb-16')}
+            className={cn(
+              'flex-1 overflow-y-auto px-4 pb-2 pt-0',
+              reading && 'pb-16',
+              // Focus view draws the conversation as a column in the middle, its scrollbar still at the edge.
+              focusView && 'lg:px-[max(1rem,calc((100%-51.25rem)/2))]'
+            )}
             // The reader taking over from the scroll that put a found message in the middle.
             // Reaching for more at the very end of a stretch of the past asks for the next day,
             // though a list already at its end has nothing left to scroll, so no scroll event says so.
@@ -1782,14 +1644,23 @@ export function ChatPage() {
             }}
           >
             {messagesLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Loading messages…
+              <SkeletonRows rows={5} label="Loading messages" className="px-0" />
+            ) : messagesError && messages.length === 0 ? (
+              <div className="flex h-full items-center justify-center" role="alert">
+                <EmptyState
+                  title="Could not load this conversation"
+                  actions={
+                    <Button variant="outline" onClick={() => void refetchMessages()}>
+                      Retry
+                    </Button>
+                  }
+                >
+                  {apiErrorMessage(messagesError, 'Check your connection and try again.')} Anything you have written stays in the box below.
+                </EmptyState>
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
-                <MessageSquare className="mb-4 h-12 w-12 opacity-40" aria-hidden="true" />
-                <p className="text-lg">No messages yet</p>
-                <p className="text-sm">
+              <div className="flex h-full items-center justify-center">
+                <EmptyState icon={<MessagesSquare />} title="No messages yet">
                   {activeChannel?.type === 'dm'
                     ? `Say hello to ${activeChannel?.name ?? 'them'}.`
                     : isOwnChat
@@ -1797,7 +1668,7 @@ export function ChatPage() {
                     : isFeedConversation
                       ? 'Events appear here as they arrive.'
                       : 'Be the first to say something.'}
-                </p>
+                </EmptyState>
               </div>
             ) : (
               // The conversation's pictures, stepped through in one viewer, oldest first.
@@ -1813,9 +1684,9 @@ export function ChatPage() {
                     no scrollbar to use, so there is a real control here. */}
                 <div className="flex h-12 shrink-0 items-center justify-center">
                   {loadingOlder ? (
-                    <p className="text-xs text-muted-foreground">Loading earlier messages…</p>
+                    <p className="text-caption text-muted-foreground" role="status">Loading earlier messages…</p>
                   ) : reachedTheStart ? (
-                    <p className="px-4 text-center text-xs text-muted-foreground">
+                    <p className="px-4 text-center text-caption text-muted-foreground">
                       This is the beginning of{' '}
                       {activeChannel?.type === 'dm'
                         ? `your conversation with ${activeChannel?.name ?? 'them'}`
@@ -1829,7 +1700,7 @@ export function ChatPage() {
                       .
                     </p>
                   ) : (
-                    <Button variant="ghost" size="sm" className="text-xs" onClick={() => void loadOlder()}>
+                    <Button variant="ghost" size="sm" onClick={() => void loadOlder()}>
                       Load earlier messages
                     </Button>
                   )}
@@ -1858,8 +1729,11 @@ export function ChatPage() {
                   return (
                     <div key={msg.clientKey ?? msg.id}>
                       {newDay && <DaySeparator when={msg.createdAt} />}
+                      {msg.id === newLineId && <NewMessagesLine />}
                       <MessageBubble
                         message={msg}
+                        layout={activeChannel?.type === 'dm' || isOwnChat ? 'bubble' : 'channel'}
+                        oneToOne={activeChannel?.type === 'dm'}
                         isOwn={msg.userId === user?.id}
                         status={statusOf(msg.userId)}
                         note={personOf(msg.userId)?.note}
@@ -1891,13 +1765,19 @@ export function ChatPage() {
                 {reading && (
                   <div className="flex h-12 shrink-0 items-center justify-center" style={{ minHeight: '4rem' }}>
                     {loadingNewer ? (
-                      <p className="text-xs text-muted-foreground">Loading newer messages…</p>
+                      <p className="text-caption text-muted-foreground" role="status">Loading newer messages…</p>
                     ) : (
-                      <Button variant="ghost" size="sm" className="text-xs" onClick={() => void loadNewer()}>
+                      <Button variant="ghost" size="sm" onClick={() => void loadNewer()}>
                         Load newer messages
                       </Button>
                     )}
                   </div>
+                )}
+                {/* On a phone the actions are under a press and hold; said once, under the newest. */}
+                {narrowComposer && !reading && (
+                  <p className="mx-4 mt-1.5 text-center text-caption text-muted-foreground">
+                    Press and hold a message to react, reply, forward or edit
+                  </p>
                 )}
                 <div ref={messagesEndRef} />
               </ImageGallery>
@@ -1907,14 +1787,14 @@ export function ChatPage() {
             <Button
               type="button"
               size="sm"
-              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-lg"
+              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-menu"
               onClick={() => jumpToNewest()}
             >
-              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              <ArrowDown aria-hidden="true" />
               Jump to the newest
               {waiting > 0 && (
                 <span
-                  className="ml-0.5 rounded-full bg-primary-foreground/25 px-1.5 text-xs tabular-nums"
+                  className="ml-0.5 rounded-full bg-primary-foreground/25 px-1.5 text-caption tabular-nums"
                   aria-label={`${waiting} new`}
                 >
                   {waiting}
@@ -1928,13 +1808,13 @@ export function ChatPage() {
             <div
               role="toolbar"
               aria-label="Selected messages"
-              className="flex items-center gap-2 border-t border-border p-4"
+              className="flex items-center gap-2 border-t border-border px-4 py-3"
               data-testid="selection-bar"
             >
-              <Button variant="ghost" size="icon" aria-label="Stop selecting" onClick={() => setSelected(null)}>
-                <X className="h-4 w-4" />
-              </Button>
-              <span className="min-w-0 flex-1 truncate text-sm" aria-live="polite">
+              <IconButton label="Stop selecting" onClick={() => setSelected(null)}>
+                <X />
+              </IconButton>
+              <span className="min-w-0 flex-1 truncate text-small" aria-live="polite">
                 {selected.length === 0
                   ? 'Tap messages to select them'
                   : selected.length === 1
@@ -1942,92 +1822,50 @@ export function ChatPage() {
                     : `${selected.length} messages selected`}
               </span>
               <Button onClick={() => setForwardingSelected(true)} disabled={selected.length === 0}>
-                <Forward className="mr-2 h-4 w-4" />
+                <Forward aria-hidden="true" />
                 Forward
               </Button>
             </div>
           ) : isFeedConversation ? (
             // Nothing is written here: the one line says why, in place of the message box.
             <p
-              className="border-t border-border px-4 py-4 text-center text-sm text-muted-foreground"
+              className="border-t border-border px-4 py-4 text-center text-small text-muted-foreground"
               data-testid="feed-readonly-note"
             >
               This conversation shows events from {activeChannel?.name ?? 'a feed'}. Mute it from its menu if it is too busy.
             </p>
           ) : (
           <>
-          {/* Message input */}
-          {staged.length > 0 && (
-            <StagedFiles
-              className="border-t border-border bg-muted/30 px-4 py-2"
-              files={staged}
-              onRemove={(file) => {
-                setStaged((all) => all.filter((f) => f.id !== file.id));
-                // Throw the bytes away too, rather than leaving them in
-                // storage for the sweep to find a day later.
-                filesApi.discard(file.id).catch(() => {
-                  // Best effort: the sweep collects it either way.
-                });
-              }}
-            />
-          )}
-
-          {uploadRefusal && (
-            <div className="border-t border-border px-4 pt-3">
-              <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />
-            </div>
-          )}
-
+          {/* The message box: one box for words, files and voice, with its tools under the words. */}
           <form
             onSubmit={handleSend}
-            className={cn('relative p-4', uploadRefusal ? 'pt-3' : 'border-t border-border')}
+            className={cn(
+              'relative shrink-0',
+              narrowComposer ? 'border-t border-border px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2' : 'px-5 pb-1',
+              // In focus view the message box is as wide as the column above it, as drawn.
+              focusView && 'lg:mx-auto lg:w-full lg:max-w-[53.25rem]'
+            )}
           >
-            <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-[4.25rem]" />
+            <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-6" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
-            <TypingLine names={typists.map((id) => nameOf(id) ?? 'Somebody')} />
-            {showFormatting && !recordingVoice && <FormatBar onFormat={formatting.apply} className="mb-1.5 ml-12" />}
-            <div className="flex items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                aria-label="Attach a file"
-                onChange={async (e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  e.target.value = '';
-                  if (files.length === 0 || !channelId) return;
-                  await attachFiles(files);
-                }}
-              />
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="shrink-0"
-                    disabled={!channelId || progress !== null}
-                    aria-label="Attach a file"
-                  >
-                    {progress !== null ? (
-                      <span className="text-xs font-medium">{progress}%</span>
-                    ) : (
-                      <Paperclip className="h-5 w-5" />
-                    )}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top">
-                  <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                    <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                    From this device
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setFromDrive(true)}>
-                    <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
-                    From Drive
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {uploadRefusal && (
+              <div className="pb-2">
+                <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />
+              </div>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              aria-label="Attach a file"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (files.length === 0 || !channelId) return;
+                await attachFiles(files);
+              }}
+            />
               {fromDrive && channelId && (
                 <DriveFilePicker
                   title="Send from Drive"
@@ -2053,190 +1891,294 @@ export function ChatPage() {
                   }}
                 />
               )}
-              {recordingVoice ? (
-                <VoiceRecorder
-                  onDone={(file) => {
-                    setRecordingVoice(false);
-                    void attachFiles([file]);
-                  }}
-                  onCancel={(problem) => {
-                    setRecordingVoice(false);
-                    if (problem) toast.error(problem);
-                  }}
-                />
-              ) : (
-              <div className="flex-1 relative">
-                {mentionChoices.length > 0 && (
-                  <MentionSuggestions
-                    people={mentionChoices}
-                    active={Math.min(mentionIndex, mentionChoices.length - 1)}
-                    onPick={pickMention}
-                    onHover={setMentionIndex}
+            <div className={cn('flex items-end gap-1.5', !narrowComposer && 'flex-col items-stretch gap-0 rounded-xl border border-input bg-background shadow-raised transition-[border-color,box-shadow] duration-fast focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary-subtle')}>
+              {narrowComposer && (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton
+                      type="button"
+                      label="Attach a file"
+                      variant="secondary"
+                      className="size-11 rounded-full [&_svg]:size-5"
+                      disabled={!channelId || progress !== null}
+                    >
+                      {progress !== null ? <span className="text-caption font-medium">{progress}%</span> : <Plus />}
+                    </IconButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" side="top">
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                      <Upload className="mr-2 size-4" aria-hidden="true" />
+                      From this device
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setFromDrive(true)}>
+                      <HardDrive className="mr-2 size-4" aria-hidden="true" />
+                      From Drive
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setRecordingVideo(true)}>
+                      <Video className="mr-2 size-4" aria-hidden="true" />
+                      Record a video message
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setShowFormatting((v) => !v)}>
+                      <Type className="mr-2 size-4" aria-hidden="true" />
+                      {showFormatting ? 'Hide formatting' : 'Formatting'}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <div className={cn('min-w-0 flex-1', narrowComposer && 'rounded-[22px] border border-input bg-background focus-within:border-primary')}>
+                {staged.length > 0 && (
+                  <StagedFiles
+                    className={narrowComposer ? 'px-3 pt-2' : 'px-3 pt-3'}
+                    files={staged}
+                    onRemove={(file) => {
+                      setStaged((all) => all.filter((f) => f.id !== file.id));
+                      // Throw the bytes away too, rather than leaving them in
+                      // storage for the sweep to find a day later.
+                      filesApi.discard(file.id).catch(() => {
+                        // Best effort: the sweep collects it either way.
+                      });
+                    }}
                   />
                 )}
-                <textarea
-                  ref={composerRef}
-                  rows={1}
-                  onPaste={(e) => {
-                    // A screenshot on the clipboard is attached, ready to send.
-                    const files = pastedAttachments(e.clipboardData);
-                    if (files.length > 0 && channelId) {
-                      e.preventDefault();
-                      void attachFiles(files);
-                      return;
-                    }
-                    formatting.onPaste(e);
-                  }}
-                  value={message}
-                  onChange={(e) => {
-                    setMessage(e.target.value);
-                    followCaret(e.target.value, e.target.selectionStart ?? e.target.value.length);
-                    suggestions.onType(e.target.selectionStart, e.target.selectionEnd);
-                    typing.typed(e.target.value);
-                  }}
-                  onSelect={(e) => {
-                    followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
-                    suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
-                  }}
-                  onBlur={() => {
-                    setMention(null);
-                    suggestions.close();
-                    typing.stopped();
-                  }}
-                  aria-autocomplete="list"
-                  aria-expanded={mentionChoices.length > 0}
-                  placeholder={
-                    // A phone's box has room for one word; a textarea will not
-                    // end its placeholder with an ellipsis, so it was cut mid-name.
-                    narrowComposer
-                      ? 'Message'
-                      : isOwnChat
-                      ? 'Message yourself'
-                      : activeChannel?.type === 'dm'
-                      ? `Message ${activeChannel?.name ?? ''}`.trim()
-                      : activeChannel?.name
-                        ? `Message #${activeChannel.name}`
-                        : 'Type a message…'
-                  }
-                  aria-label="Message"
-                  disabled={!channelId}
-                  className="flex min-h-10 w-full resize-none rounded-md border border-input bg-background px-3 py-2 pr-[4.5rem] text-sm leading-6 ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  onKeyDown={(e) => {
-                    if (formatting.onFormatKey(e)) return;
-                    if (mentionChoices.length > 0) {
-                      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                        e.preventDefault();
-                        const step = e.key === 'ArrowDown' ? 1 : -1;
-                        setMentionIndex((i) => (i + step + mentionChoices.length) % mentionChoices.length);
-                        return;
-                      }
-                      if (e.key === 'Enter' || e.key === 'Tab') {
-                        e.preventDefault();
-                        pickMention(mentionChoices[Math.min(mentionIndex, mentionChoices.length - 1)]);
-                        return;
-                      }
-                      if (e.key === 'Escape') {
-                        // Closes the suggestions, not the conversation.
-                        e.preventDefault();
+                {showFormatting && !recordingVoice && <FormatBar onFormat={formatting.apply} className="mx-2 mt-2" />}
+                {recordingVoice ? (
+                  <div className="p-2">
+                    <VoiceRecorder
+                      onDone={(file) => {
+                        setRecordingVoice(false);
+                        void attachFiles([file]);
+                      }}
+                      onCancel={(problem) => {
+                        setRecordingVoice(false);
+                        if (problem) toast.error(problem);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className="relative">
+                    {mentionChoices.length > 0 && (
+                      <MentionSuggestions
+                        people={mentionChoices}
+                        active={Math.min(mentionIndex, mentionChoices.length - 1)}
+                        onPick={pickMention}
+                        onHover={setMentionIndex}
+                      />
+                    )}
+                    <textarea
+                      ref={composerRef}
+                      rows={1}
+                      onPaste={(e) => {
+                        // A screenshot on the clipboard is attached, ready to send.
+                        const files = pastedAttachments(e.clipboardData);
+                        if (files.length > 0 && channelId) {
+                          e.preventDefault();
+                          void attachFiles(files);
+                          return;
+                        }
+                        formatting.onPaste(e);
+                      }}
+                      value={message}
+                      onChange={(e) => {
+                        setMessage(e.target.value);
+                        followCaret(e.target.value, e.target.selectionStart ?? e.target.value.length);
+                        suggestions.onType(e.target.selectionStart, e.target.selectionEnd);
+                        typing.typed(e.target.value);
+                      }}
+                      onSelect={(e) => {
+                        followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+                        suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+                      }}
+                      onBlur={() => {
                         setMention(null);
-                        return;
+                        suggestions.close();
+                        typing.stopped();
+                      }}
+                      aria-autocomplete="list"
+                      aria-expanded={mentionChoices.length > 0}
+                      placeholder={
+                        // A phone's box has room for one word; a textarea will not
+                        // end its placeholder with an ellipsis, so it was cut mid-name.
+                        narrowComposer
+                          ? activeChannel?.type !== 'dm' && !isOwnChat && activeChannel?.name && activeChannel.name.length <= 14
+                            ? `Message #${activeChannel.name}`
+                            : 'Message'
+                          : isOwnChat
+                          ? 'Message yourself'
+                          : activeChannel?.type === 'dm'
+                          ? `Message ${activeChannel?.name ?? ''}`.trim()
+                          : activeChannel?.name
+                            ? `Message #${activeChannel.name}`
+                            : 'Type a message…'
                       }
-                    }
-                    if (suggestions.onKey(e)) return;
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      handleSend(e);
-                    }
-                  }}
-                />
-                <div className="absolute bottom-1 right-1 flex items-center gap-0.5">
-                  <Button
-                    variant="ghost"
-                    size="icon"
+                      aria-label="Message"
+                      disabled={!channelId}
+                      className={cn(
+                        'block max-h-48 min-h-10 w-full resize-none border-0 bg-transparent text-body leading-6 [field-sizing:content] placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                        narrowComposer ? 'min-h-[42px] px-4 py-[9px] text-body' : 'min-h-[3.25rem] px-3.5 pb-1 pt-3'
+                      )}
+                      onKeyDown={(e) => {
+                        if (formatting.onFormatKey(e)) return;
+                        if (mentionChoices.length > 0) {
+                          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const step = e.key === 'ArrowDown' ? 1 : -1;
+                            setMentionIndex((i) => (i + step + mentionChoices.length) % mentionChoices.length);
+                            return;
+                          }
+                          if (e.key === 'Enter' || e.key === 'Tab') {
+                            e.preventDefault();
+                            pickMention(mentionChoices[Math.min(mentionIndex, mentionChoices.length - 1)]);
+                            return;
+                          }
+                          if (e.key === 'Escape') {
+                            // Closes the suggestions, not the conversation.
+                            e.preventDefault();
+                            setMention(null);
+                            return;
+                          }
+                        }
+                        if (suggestions.onKey(e)) return;
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          handleSend(e);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {narrowComposer ? (
+                // One round button: the microphone until there is something to send, then Send.
+                message.trim() || staged.length > 0 || recordingVoice ? (
+                  !recordingVoice && (
+                    <IconButton
+                      type="submit"
+                      label="Send"
+                      variant="default"
+                      className="size-11 rounded-full [&_svg]:size-5"
+                      disabled={uploading}
+                    >
+                      <Send />
+                    </IconButton>
+                  )
+                ) : (
+                  <IconButton
                     type="button"
-                    aria-label="Formatting"
-                    title="Formatting"
+                    label="Record a voice message"
+                    variant="default"
+                    className="size-11 rounded-full [&_svg]:size-5"
+                    disabled={!channelId || progress !== null}
+                    onClick={() => setRecordingVoice(true)}
+                  >
+                    <Mic />
+                  </IconButton>
+                )
+              ) : (
+                <div className="flex items-center gap-0.5 px-2 pb-2 pt-1" role="group" aria-label="Attach, format and record">
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <IconButton type="button" label="Attach a file" size="sm" disabled={!channelId || progress !== null}>
+                        {progress !== null ? <span className="text-caption font-medium">{progress}%</span> : <Paperclip />}
+                      </IconButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top">
+                      <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                        <Upload className="mr-2 size-4" aria-hidden="true" />
+                        From this device
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setFromDrive(true)}>
+                        <HardDrive className="mr-2 size-4" aria-hidden="true" />
+                        From Drive
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <IconButton
+                    type="button"
+                    label="Formatting"
+                    size="sm"
                     aria-pressed={showFormatting}
-                    disabled={!channelId}
+                    disabled={!channelId || recordingVoice}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setShowFormatting((v) => !v)}
-                    className={cn('h-8 w-8', showFormatting && 'bg-accent text-foreground')}
+                    className={cn(showFormatting && 'bg-accent text-foreground')}
                   >
-                    <Type className="h-4 w-4" />
-                  </Button>
-                  {/* This did nothing at all. It puts an emoji in what you are
-                      writing — reacting to somebody else's message is the
-                      picker on the message itself. */}
+                    <Type />
+                  </IconButton>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        type="button"
-                        aria-label="Emoji"
-                        disabled={!channelId}
-                        className="h-8 w-8"
-                      >
-                        <FaceSlightlySmiling className="h-4 w-4" />
-                      </Button>
+                      <IconButton type="button" label="Emoji" size="sm" disabled={!channelId || recordingVoice}>
+                        <FaceSlightlySmiling />
+                      </IconButton>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="flex min-w-0 gap-0.5 p-1">
+                    <DropdownMenuContent align="start" side="top" className="flex min-w-0 gap-0.5 p-1">
                       {QUICK_EMOJI.map((emoji) => (
-                        <button
+                        <DropdownMenuItem
                           key={emoji}
-                          type="button"
                           aria-label={`Insert ${emoji}`}
-                          onClick={() => setMessage((text) => text + emoji)}
-                          className="rounded p-1.5 text-lg leading-none transition-colors hover:bg-accent"
+                          onSelect={() => setMessage((text) => text + emoji)}
+                          className="justify-center p-1.5 text-large leading-none"
                         >
                           {emoji}
-                        </button>
+                        </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
-              </div>
-              )}
-              {!recordingVoice && (
-                <>
-                  <Button
+                  <IconButton
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    // On a phone, while there is something to send, the box has their room.
-                    className={cn('shrink-0', message.trim() && 'max-sm:hidden')}
-                    disabled={!channelId || progress !== null}
+                    label="Mention someone"
+                    size="sm"
+                    disabled={!channelId || recordingVoice}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const el = composerRef.current;
+                      if (!el) return;
+                      const next = startMention(message, el.selectionStart ?? message.length, el.selectionEnd ?? message.length);
+                      setMessage(next.text);
+                      window.requestAnimationFrame(() => {
+                        el.focus();
+                        el.setSelectionRange(next.caret, next.caret);
+                        followCaret(next.text, next.caret);
+                      });
+                    }}
+                  >
+                    <AtSign />
+                  </IconButton>
+                  <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+                  <IconButton
+                    type="button"
+                    label="Record a voice message"
+                    size="sm"
+                    disabled={!channelId || progress !== null || recordingVoice}
                     onClick={() => setRecordingVoice(true)}
-                    aria-label="Record a voice message"
-                    title="Record a voice message"
                   >
-                    <Mic className="h-5 w-5" />
-                  </Button>
-                  <Button
+                    <Mic />
+                  </IconButton>
+                  <IconButton
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    // On a phone, while there is something to send, the box has their room.
-                    className={cn('shrink-0', message.trim() && 'max-sm:hidden')}
-                    disabled={!channelId || progress !== null}
+                    label="Record a video message"
+                    size="sm"
+                    disabled={!channelId || progress !== null || recordingVoice}
                     onClick={() => setRecordingVideo(true)}
-                    aria-label="Record a video message"
-                    title="Record a video message"
                   >
-                    <Video className="h-5 w-5" />
-                  </Button>
-                </>
+                    <Video />
+                  </IconButton>
+                  <span className="ml-auto mr-2 hidden truncate text-caption text-muted-foreground md:inline">
+                    Enter to send · Shift+Enter for a new line
+                  </span>
+                  <IconButton
+                    type="submit"
+                    label="Send"
+                    variant="default"
+                    size="sm"
+                    className="max-md:ml-auto"
+                    disabled={(!message.trim() && staged.length === 0) || uploading}
+                  >
+                    <Send />
+                  </IconButton>
+                </div>
               )}
-              <Button
-                type="submit"
-                size="icon"
-                disabled={(!message.trim() && staged.length === 0) || uploading}
-                className="shrink-0"
-                aria-label="Send"
-              >
-                <Send className="h-5 w-5" />
-              </Button>
             </div>
+            {!narrowComposer && <TypingLine names={typists.map((id) => firstName(nameOf(id) ?? 'Somebody'))} />}
           </form>
           </>
           )}
@@ -2265,6 +2207,9 @@ export function ChatPage() {
               setFoundReplyId(null);
             }}
             foundId={foundReplyId ?? undefined}
+            where={
+              activeChannel?.type === 'dm' || isOwnChat || isFeedConversation ? activeChannel?.name : activeChannel?.name ? `#${activeChannel.name}` : undefined
+            }
           />
         )}
       </div>
@@ -2308,1077 +2253,49 @@ export function ChatPage() {
   );
 }
 
-function sameDay(a: string, b: string) {
-  const x = new Date(a);
-  const y = new Date(b);
-  return x.toDateString() === y.toDateString();
-}
-
-/** "Today", "Yesterday", or the date — so a long history is navigable. */
-function DaySeparator({ when }: { when: string }) {
-  const day = new Date(when);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-
-  const label =
-    day.toDateString() === today.toDateString()
-      ? 'Today'
-      : day.toDateString() === yesterday.toDateString()
-        ? 'Yesterday'
-        : day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-
-  return (
-    <div className="my-4 flex items-center gap-3">
-      <div className="h-px flex-1 bg-border" />
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div className="h-px flex-1 bg-border" />
-    </div>
-  );
-}
 
 /**
- * Something that happened rather than something anybody said.
- *
- * Centred and unattributed, because a missed call is not a message from the
- * person who called — it is the conversation telling you what you missed, and
- * dressing it as their message would have you replying to nobody.
- */
-function CallEvent({ message, isOwn }: { message: Message; isOwn: boolean }) {
-  // The caller knows they called; what they did not know is how it went. The
-  // other person needs to be told it happened at all, and how.
-  const view = callEventView(message.content, isOwn, message.userName ?? '');
-  const Icon = view.kind === 'declined' ? PhoneOff : view.kind === 'busy' && isOwn ? PhoneForwarded : PhoneMissed;
-  return (
-    <div className="flex justify-center py-1.5" data-testid="call-event" data-kind={view.kind}>
-      <span
-        className={cn(
-          'flex items-center gap-2 rounded-full px-3 py-1 text-xs',
-          view.alert ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300' : 'bg-muted text-muted-foreground'
-        )}
-      >
-        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>{view.text}</span>
-        <span className={view.alert ? 'opacity-80' : undefined}>
-          {new Date(message.createdAt).toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </span>
-      </span>
-    </div>
-  );
-}
-
-export function MessageBubble({
-  message,
-  isOwn,
-  status,
-  note,
-  grouped,
-  currentUserId,
-  nameOf,
-  onOpenThread,
-  readOnlyThread = false,
-  onToggleReaction,
-  onPatch,
-  selection,
-  found = false,
-  canDeleteBot = false,
-  ownChat = false,
-}: {
-  /**
-   * In your own chat nobody else reads along, so a note stays yours to delete
-   * whenever, and its files leave your Drive with it. Editing keeps its three
-   * minutes, as the server does.
-   */
-  ownChat?: boolean;
-  /** In a read-only conversation its thread opens to be read, and is not offered to reply in. */
-  readOnlyThread?: boolean;
-  /** Whether the viewer administers this conversation, and so may delete what a feed posted. */
-  canDeleteBot?: boolean;
-  /** Found by search or linked to: lit for a few seconds, and focusable so it is announced. */
-  found?: boolean;
-  /**
-   * Picking several messages to forward together. Absent in a thread, which
-   * has no picking of its own.
-   */
-  selection?: { active: boolean; selected: boolean; start: () => void; toggle: () => void };
-  message: Message;
-  isOwn: boolean;
-  status: PresenceStatus;
-  note?: string;
-  /** Part of a run from the same person: no repeated name or picture. */
-  grouped: boolean;
-  currentUserId?: string;
-  nameOf: (userId: string) => string | undefined;
-  /**
-   * Opens the thread on this message. Absent inside a thread, where there is
-   * nowhere further to go: a reply to a reply joins this same conversation, so
-   * offering to open another one from in here would be a lie.
-   */
-  onOpenThread?: () => void;
-  onToggleReaction: (messageId: string, emoji: string, current: ReactionMap | undefined) => void;
-  onPatch: (messageId: string, update: (message: Message) => Message) => void;
-}) {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const forward = useForward();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(message.content);
-  const [showingReads, setShowingReads] = useState(false);
-  const pills = summariseReactions(message.reactions, currentUserId);
-
-  const deleted = !!message.deletedAt;
-  // A shared mail is its card; one that cannot be read as a card shows as the text it holds.
-  const isCard = message.kind === 'mail_card';
-  const mailCard = isCard ? parseMailCard(message.content) : null;
-  // A card is what the mail said: it is neither edited nor forwarded, and
-  // its words elsewhere (copy, select) are its subject, not its JSON.
-  const shownText = isCard ? mailCardPreview(message.content) : message.content;
-  // Something a feed posted. Never somebody's own, and shown as a card when it has one.
-  const bot = isBotMessage(message) ? message.bot ?? { name: message.userName, feedId: null } : undefined;
-  const cardShown = !!bot && !!message.card && !deleted;
-  const time = new Date(message.createdAt).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  // Editing and deleting close three minutes after sending, for everybody, so
-  // a conversation people have already read does not change underneath them.
-  // Kept live: the menu greys out the moment the time is up.
-  const withinEditWindow = useStillChangeable(message.createdAt);
-
-  // Applied where the message actually is rather than by re-reading the
-  // channel: invalidating only re-fetches the newest page, so deleting
-  // something from further back used to leave it on screen once history could
-  // be scrolled at all.
-  const saveEdit = async () => {
-    const content = draft.trim();
-    if (!content || content === message.content) {
-      setEditing(false);
-      return;
-    }
-    try {
-      await channelsApi.editMessage(message.id, content);
-      setEditing(false);
-      onPatch(message.id, (m) => applyEdit(m, { content, editedAt: new Date().toISOString() }));
-    } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not edit that message.'));
-    }
-  };
-
-  // A file taken back by its sender: the message stays, the file says it was removed.
-  const removeFile = async (attachmentId: string) => {
-    await storageApi.removeFile(attachmentId);
-    onPatch(message.id, (m) => applyFileRemoved(m, attachmentId));
-    refreshStorage(queryClient);
-  };
-
-  const remove = async () => {
-    try {
-      await channelsApi.deleteMessage(message.id);
-      onPatch(message.id, (m) => applyDelete(m, new Date().toISOString()));
-    } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not delete that message.'));
-    }
-  };
-
-  // Only what can be forwarded can be picked.
-  const selectable = !!selection && !deleted && !message.pending && !editing && !isCard;
-  const picking = !!selection?.active;
-  // A finger held on a message starts picking, as phones do. The click that
-  // ends the press must not then take the pick straight back off.
-  const press = useRef<ReturnType<typeof setTimeout>>();
-  const pressStarted = useRef(false);
-  const endPress = () => clearTimeout(press.current);
-  useEffect(() => endPress, []);
-  const pressHandlers =
-    selectable && !picking
-      ? {
-          onPointerDown: (e: React.PointerEvent) => {
-            if (e.pointerType !== 'touch') return;
-            endPress();
-            press.current = setTimeout(() => {
-              pressStarted.current = true;
-              navigator.vibrate?.(20);
-              selection!.start();
-            }, 500);
-          },
-          onPointerUp: endPress,
-          onPointerCancel: endPress,
-          onPointerMove: (e: React.PointerEvent) => {
-            // A scroll is not a press.
-            if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) endPress();
-          },
-        }
-      : {};
-  const pickHandlers = picking
-    ? {
-        // Captured, so a link or a file in the message is not opened instead.
-        onClickCapture: (e: React.MouseEvent) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (pressStarted.current) {
-            pressStarted.current = false;
-            return;
-          }
-          if (selectable) selection!.toggle();
-        },
-        onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-      }
-    : {};
-
-  const row = (
-      <div
-        data-message-id={message.id}
-        data-found={found ? 'true' : undefined}
-        tabIndex={found ? -1 : undefined}
-        className={cn(
-          // The rule is always there, transparent, so lighting a message moves nothing.
-          'group -ml-1 flex w-full items-end gap-2 rounded-md border-l-4 border-l-transparent transition-colors duration-700 focus:outline-none',
-          found && 'border-l-primary bg-primary/10',
-          isOwn ? 'justify-end' : 'justify-start',
-          grouped ? 'mt-0.5' : 'mt-3',
-          picking && 'pointer-events-none'
-        )}
-      >
-        {!isOwn &&
-          (grouped ? (
-            <div className="w-8 shrink-0" aria-hidden="true" />
-          ) : bot ? (
-            // A feed is not a person: a robot, with no picture of anybody and no presence.
-            <div
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
-              data-testid="bot-avatar"
-            >
-              <Bot className="h-4 w-4" aria-hidden="true" />
-            </div>
-          ) : (
-            <div className="relative shrink-0">
-              <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} />
-              <PresenceDot status={status} note={note} className="absolute -bottom-0.5 -right-0.5" />
-            </div>
-          ))}
-
-        {/* A message takes at most three quarters of the row. On a phone every pixel
-            goes to it instead: your own leaves on its left just the room its time
-            takes ("07:23 PM ✓", 66px, and the gap), and somebody else's takes the
-            whole row beside the avatar, since its time shows only on hover, which a
-            phone does not have, and would otherwise be drawn past the screen's edge.
-            A feed's card takes the whole row beside the avatar everywhere, so it is
-            not squeezed in a thread beside the conversation: it shows its time in
-            its own footer, and has none beside it. */}
-        <div
-          className={cn(
-            'flex min-w-0 flex-col',
-            !cardShown && 'sm:max-w-[75%]',
-            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start'
-          )}
-        >
-          {!isOwn && !grouped && (
-            <p className="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
-              {bot ? bot.name : message.userName}
-              {bot && (
-                <span className="rounded border border-border px-1 text-[0.65rem] font-semibold uppercase tracking-wide">
-                  Bot
-                </span>
-              )}
-            </p>
-          )}
-
-          {/* The positioning context for the timestamp below, so it stays
-              level with the bubble rather than being pushed down the side of
-              whatever reactions are underneath it. */}
-          <div className="relative flex min-w-0 max-w-full items-end gap-1">
-            {/* The menu sits on the side the message came from, so it never
-                covers the text. */}
-            {isOwn && !deleted && (
-              <MessageMenu
-                canEdit={withinEditWindow && !isCard}
-                canDelete={withinEditWindow || ownChat}
-                deleteLabel={ownChat ? 'Delete' : undefined}
-                onEdit={() => {
-                  setDraft(message.content);
-                  setEditing(true);
-                }}
-                onDelete={remove}
-                onReply={readOnlyThread ? undefined : onOpenThread}
-                onShowReads={() => setShowingReads(true)}
-                content={shownText}
-                attachments={message.attachments}
-                from={isOwn ? false : message.userName}
-                onForward={forward && !message.pending && !isCard ? () => forward(message) : undefined}
-                onSelectMessages={selectable ? selection!.start : undefined}
-              />
-            )}
-
-            <div
-              className={cn(
-                // min-w-0: a file's name gives way inside the bubble, rather than the bubble
-                // pushing past the screen's edge on a phone with the reaction button beyond it.
-                'w-fit min-w-0 max-w-full break-anywhere rounded-2xl px-3.5 py-2 text-sm shadow-sm',
-                deleted
-                  ? 'border border-dashed border-border bg-transparent italic text-muted-foreground'
-                  : cardShown
-                    ? // The card is its own bubble, with its coloured edge, and a width of
-                      // its own to fill, not the width of its words: 28rem where there is room.
-                      'w-[28rem] bg-transparent p-0 shadow-none'
-                  : isOwn
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-foreground',
-                !grouped && !deleted && !cardShown && (isOwn ? 'rounded-tr-sm' : 'rounded-tl-sm'),
-                message.pending && 'opacity-60'
-              )}
-              data-testid="message"
-              data-state={message.pending ? 'sending' : 'sent'}
-            >
-              {deleted ? (
-                <span className="flex items-center gap-1.5">
-                  <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                  This message was deleted
-                </span>
-              ) : editing ? (
-                <div className="space-y-2">
-                  <FormattedTextarea
-                    value={draft}
-                    onValueChange={setDraft}
-                    aria-label="Edit message"
-                    className="min-w-[min(16rem,60vw)] bg-background py-1 text-foreground"
-                    autoFocus
-                    onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        void saveEdit();
-                      }
-                      if (e.key === 'Escape') setEditing(false);
-                    }}
-                  />
-                  <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setEditing(false)}>
-                      Cancel
-                    </Button>
-                    <Button size="sm" className="h-6 text-xs" onClick={saveEdit}>
-                      Save
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {message.forwarded && (
-                    <p
-                      className={cn(
-                        'mb-1 flex items-center gap-1 text-xs italic',
-                        isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'
-                      )}
-                      data-testid="forwarded-label"
-                    >
-                      <Forward className="h-3 w-3" aria-hidden="true" />
-                      Forwarded
-                    </p>
-                  )}
-                  {mailCard ? (
-                    <MailCardView card={mailCard} />
-                  ) : cardShown ? (
-                    // Drawn as text by the card, never through the Markdown renderer.
-                    <FeedCard card={message.card!} messageAt={message.createdAt} />
-                  ) : (
-                    message.content && <MessageText content={message.content} isOwn={isOwn} />
-                  )}
-                  {message.attachments?.length > 0 && (
-                    <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
-                      {message.attachments.map((a: any) => (
-                        <AttachmentChip
-                          key={a.id}
-                          attachment={a}
-                          // Only whoever sent it can take it back, at any time.
-                          onRemove={isOwn && !message.pending && !a.removed ? () => removeFile(a.id) : undefined}
-                          // Anybody who can open it here can keep a copy of their own in Drive.
-                          saveTo={!message.pending && !a.removed ? { kind: 'chat', id: a.id } : undefined}
-                          from={{ name: message.userName, at: message.createdAt, mine: isOwn }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* Beside a card the two tools stand one above the other, leaving the card the width. */}
-            {!deleted && (
-              <div className={cn('flex shrink-0 items-end gap-1', cardShown && 'flex-col-reverse')}>
-                <ReactionPicker onPick={(emoji) => onToggleReaction(message.id, emoji, message.reactions)} />
-                {!isOwn && (
-                  <MessageMenu
-                    canEdit={false}
-                    // A feed's message is deleted at any time by those who administer the
-                    // conversation, with none of the three-minute window of a person's own.
-                    canDelete={bot ? botActions(canDeleteBot).canDelete : false}
-                    onDelete={bot && canDeleteBot ? remove : undefined}
-                    onReply={readOnlyThread ? undefined : onOpenThread}
-                    onShowReads={() => setShowingReads(true)}
-                    content={shownText}
-                    attachments={message.attachments}
-                    from={bot ? bot.name : message.userName}
-                    onForward={forward && !message.pending && !isCard ? () => forward(message) : undefined}
-                    onSelectMessages={selectable ? selection!.start : undefined}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* Out of the flow: shown on hover without moving anything. A card shows its own. */}
-            {!cardShown && (
-              <span
-                className={cn(
-                  'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-[0.7rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
-                  isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
-                  (message.pending || (isOwn && !deleted)) && 'opacity-100'
-                )}
-              >
-                {message.pending ? (
-                  'Sending…'
-                ) : (
-                  <>
-                    {time}
-                    {message.editedAt && !deleted && <span>· edited</span>}
-                    {/* Only the sender is told whether it landed; showing it to
-                        everybody would just be noise. */}
-                    {isOwn && !deleted && (
-                      <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'}>
-                        {message.readCount ? (
-                          <CheckCheck className="h-3.5 w-3.5 text-primary" aria-label="Read" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" aria-label="Sent" />
-                        )}
-                      </span>
-                    )}
-                  </>
-                )}
-              </span>
-            )}
-          </div>
-
-          {/* The way into the thread. Under the message and always visible,
-              not on hover and not in a menu: it is the only sign that a
-              conversation is happening down here, and a reply nobody can see
-              a way to reach is the defect this replaced. It survives the
-              parent being deleted — the tombstone keeps its place precisely so
-              its replies still have somewhere to hang. */}
-          {(message.replyCount ?? 0) > 0 && onOpenThread && (
-            <button
-              type="button"
-              onClick={onOpenThread}
-              className={cn(
-                'mt-1 flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10',
-                isOwn ? 'self-end' : 'self-start'
-              )}
-            >
-              <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              {replyCountLabel(message.replyCount ?? 0)}
-              {message.lastReplyAt && (
-                <span className="font-normal text-muted-foreground">
-                  · {formatRelativeTime(message.lastReplyAt)}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Under the message, where a reaction belongs: it is about the
-              message, not another one. */}
-          {pills.length > 0 && !deleted && (
-            <div className={cn('mt-1 flex flex-wrap gap-1', isOwn ? 'justify-end' : 'justify-start')}>
-              {pills.map((pill) => {
-                const who = reactionSummary(pill.userIds, currentUserId, nameOf);
-                return (
-                  <button
-                    key={pill.emoji}
-                    type="button"
-                    // Clicking a reaction you are already on takes it back;
-                    // that is the whole interaction, in one control.
-                    onClick={() => onToggleReaction(message.id, pill.emoji, message.reactions)}
-                    title={`${who} reacted with ${pill.emoji}`}
-                    aria-label={`${pill.emoji}, ${who}`}
-                    aria-pressed={pill.mine}
-                    className={cn(
-                      'flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs leading-none transition-colors',
-                      pill.mine
-                        ? 'border-primary/50 bg-primary/10 text-primary'
-                        : 'border-border bg-muted/60 text-muted-foreground hover:bg-muted'
-                    )}
-                  >
-                    <span aria-hidden="true">{pill.emoji}</span>
-                    <span className="font-medium tabular-nums">{pill.count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-  );
-
-  return (
-    <>
-      {picking ? (
-        <div
-          role="checkbox"
-          aria-checked={!!selection?.selected}
-          aria-disabled={!selectable}
-          aria-label={selectable ? `Select message${shownText ? `: ${plainText(shownText).slice(0, 60)}` : ''}` : 'Cannot be forwarded'}
-          tabIndex={selectable ? 0 : -1}
-          onKeyDown={(e) => {
-            if (selectable && (e.key === ' ' || e.key === 'Enter')) {
-              e.preventDefault();
-              selection!.toggle();
-            }
-          }}
-          {...pickHandlers}
-          className={cn(
-            '-mx-2 flex select-none items-end gap-2 rounded-lg px-2 transition-colors',
-            selectable ? 'cursor-pointer hover:bg-accent/50' : 'opacity-50',
-            selection?.selected && 'bg-primary/10 hover:bg-primary/15',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-          )}
-          data-testid="selectable-message"
-        >
-          <span
-            className={cn(
-              'mb-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
-              selection?.selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background',
-              !selectable && 'invisible'
-            )}
-            aria-hidden="true"
-          >
-            {selection?.selected && <Check className="h-3.5 w-3.5" />}
-          </span>
-          <div className="min-w-0 flex-1">{row}</div>
-        </div>
-      ) : (
-        <div {...pressHandlers}>{row}</div>
-      )}
-
-      <ReadByDialog
-        messageId={showingReads ? message.id : null}
-        onClose={() => setShowingReads(false)}
-      />
-    </>
-  );
-}
-
-/**
- * The look of a message's own small controls. A mouse finds them by hovering;
- * a finger cannot hover, so on a touch screen they were invisible as well as
- * too small to hit. There they stay faintly in sight, at a size a thumb can use.
- */
-const MESSAGE_TOOL =
-  'h-6 w-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 ' +
-  '[@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8 [@media(pointer:coarse)]:opacity-50';
-
-/**
- * The emoji offered on a message.
- *
- * Its own control rather than an item in the actions menu: reacting is meant
- * to be one gesture, and burying it two clicks deep is how a feature ends up
- * unused.
- */
-function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Add a reaction"
-          className={MESSAGE_TOOL}
-        >
-          <FaceSlightlySmiling className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="flex min-w-0 gap-0.5 p-1">
-        {QUICK_EMOJI.map((emoji) => (
-          <button
-            key={emoji}
-            type="button"
-            aria-label={`React with ${emoji}`}
-            onClick={() => onPick(emoji)}
-            className="rounded p-1.5 text-lg leading-none transition-colors hover:bg-accent"
-          >
-            {emoji}
-          </button>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** Saves one of a message's files, saying so if it cannot. */
-async function saveAttachment(a: { objectKey: string; filename: string }) {
-  try {
-    await downloadAttachment(a.objectKey, a.filename);
-  } catch (err) {
-    useToastStore.getState().push({
-      title: 'Something went wrong',
-      description: apiErrorMessage(err, 'Could not download that file.'),
-      variant: 'destructive',
-    });
-  }
-}
-
-/** The actions available on a single message. */
-function MessageMenu({
-  canEdit,
-  canDelete,
-  onEdit,
-  onDelete,
-  onReply,
-  onShowReads,
-  attachments,
-  onForward,
-  onSelectMessages,
-  content,
-  from,
-  deleteLabel = 'Delete for everyone',
-}: {
-  /** What deleting is called: in your own chat there is nobody else. */
-  deleteLabel?: string;
-  /** Who wrote it, named in the warning before a program of theirs downloads. */
-  from?: string | false;
-  /** Starts picking several messages, this one first. */
-  onSelectMessages?: () => void;
-  /** The words, to copy or share with other apps. */
-  content?: string;
-  /** Passes it on to other conversations. */
-  onForward?: () => void;
-  /** Files on the message, each of which can be saved from here. */
-  attachments?: Array<{ id: string; objectKey: string; filename: string; removed?: boolean }>;
-  canEdit: boolean;
-  canDelete: boolean;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  /** Absent inside a thread, where the reply box below is already the answer. */
-  onReply?: () => void;
-  onShowReads: () => void;
-}) {
-  // Choosing Edit puts you in the edit box. Opened while the menu is still up,
-  // the box cannot take the focus the menu holds, and the menu then hands it
-  // back to its own button, so what you type next goes nowhere. So the box
-  // opens once the menu has closed, in place of the menu's own focus return.
-  const editChosen = useRef(false);
-  const toast = useToast();
-  // A file its sender removed is not there to save.
-  const savable = (attachments ?? []).filter((a) => !a.removed);
-  const risky = useRiskyDownload();
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Message actions"
-            className={MESSAGE_TOOL}
-          >
-            <EllipsisVertical className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          onCloseAutoFocus={(e) => {
-            if (!editChosen.current) return;
-            editChosen.current = false;
-            e.preventDefault();
-            onEdit?.();
-          }}
-        >
-          {onReply && (
-            <DropdownMenuItem onSelect={onReply}>
-              <MessagesSquare className="mr-2 h-4 w-4" />
-              Reply in thread
-            </DropdownMenuItem>
-          )}
-          {onForward && (
-            <DropdownMenuItem onSelect={onForward}>
-              <Forward className="mr-2 h-4 w-4" />
-              Forward
-            </DropdownMenuItem>
-          )}
-          {onSelectMessages && (
-            <DropdownMenuItem onSelect={onSelectMessages}>
-              <ListChecks className="mr-2 h-4 w-4" />
-              Select messages
-            </DropdownMenuItem>
-          )}
-          {content?.trim() && (
-            <DropdownMenuItem
-              onSelect={async () => {
-                try {
-                  await copyFormatted(content);
-                  toast.success('Copied, with its formatting.');
-                } catch {
-                  toast.error('Could not copy. Select the text instead.');
-                }
-              }}
-            >
-              <Copy className="mr-2 h-4 w-4" />
-              Copy text
-            </DropdownMenuItem>
-          )}
-          {content?.trim() && canShare() && (
-            <DropdownMenuItem onSelect={() => void shareText(content)}>
-              <Share2 className="mr-2 h-4 w-4" />
-              Share to another app
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onSelect={onShowReads}>
-            <Eye className="mr-2 h-4 w-4" />
-            Who has read this
-          </DropdownMenuItem>
-          {savable.map((a) => (
-            <DropdownMenuItem key={a.id} onSelect={() => risky.guard(a.filename, () => void saveAttachment(a), from)}>
-              <Download className="mr-2 h-4 w-4 shrink-0" />
-              <span className="max-w-[14rem] truncate">
-                {savable.length === 1 ? 'Download' : `Download ${a.filename}`}
-              </span>
-            </DropdownMenuItem>
-          ))}
-          {onEdit && (
-            <DropdownMenuItem
-              onSelect={() => {
-                editChosen.current = true;
-              }}
-              disabled={!canEdit}
-            >
-              <Pencil className="mr-2 h-4 w-4" />
-              Edit
-            </DropdownMenuItem>
-          )}
-          {onDelete && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive"
-                onSelect={onDelete}
-                disabled={!canDelete}
-              >
-                <Trash className="mr-2 h-4 w-4" />
-                {deleteLabel}
-              </DropdownMenuItem>
-              {/* Saying why they are unavailable is more use than items that
-                  simply do nothing. Written out, because a greyed item takes no
-                  pointer and so would never show a tooltip. */}
-              {!canDelete && (
-                <p className="max-w-[14rem] px-2 py-1.5 text-xs text-muted-foreground">
-                  Messages can be edited or deleted for 3 minutes after sending.
-                </p>
-              )}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {risky.element}
-    </>
-  );
-}
-
-/**
- * One thread, beside the conversation it came out of.
- *
- * Fetched by the root's id, and the socket writes new replies straight into
- * the same cache entry, so a reply arriving while this is open appears here
- * rather than being discovered on a refresh. The whole thread comes back in
- * one request: a thread is one conversation about one message, so it is
- * bounded in a way channel history is not, and paging it would be machinery
- * for a case that does not happen. The server caps it at 200 anyway, and the
- * root's reply count still reports the true total, so a pathological thread
- * shows a gap rather than silently losing its beginning.
- */
-function ThreadPanel({
-  rootId,
-  currentUserId,
-  statusOf,
-  personOf,
-  nameOf,
-  onToggleReaction,
-  onPatch,
-  onSend,
-  onClose,
-  foundId,
-  canDeleteBot = false,
-  ownChat = false,
-}: {
-  /** Whether the viewer administers the conversation, and so may delete what a feed posted. */
-  canDeleteBot?: boolean;
-  /** A thread in your own chat: its replies are yours to delete whenever, as the chat's own messages are. */
-  ownChat?: boolean;
-  /** A reply found by search: the thread opens at it, and it is lit for a few seconds. */
-  foundId?: string;
-  rootId: string;
-  currentUserId?: string;
-  statusOf: (userId: string) => PresenceStatus;
-  personOf: (userId: string) => { note?: string } | undefined;
-  nameOf: (userId: string) => string | undefined;
-  onToggleReaction: (messageId: string, emoji: string, current: ReactionMap | undefined) => void;
-  onPatch: (messageId: string, update: (message: Message) => Message) => void;
-  /** Absent in a feed's own conversation: its threads are a change's later events, and only read. */
-  onSend?: (content: string) => void;
-  onClose: () => void;
-}) {
-  const [draft, setDraft] = useState('');
-  const endRef = useRef<HTMLDivElement>(null);
-  // A thread is opened to answer in it.
-  const replyRef = useRef<HTMLTextAreaElement>(null);
-  const suggestions = useWordSuggestions(replyRef, draft, setDraft);
-  useEffect(() => {
-    // A thread opened at a found reply leaves the focus on that reply.
-    if (!typesOnOpen() || foundId || !onSend) return;
-    return focusWhenFree(() => replyRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rootId]);
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['thread', rootId],
-    queryFn: () => channelsApi.thread(rootId),
-  });
-
-  const root = data?.data?.root as Message | undefined;
-  const replies = useMemo<Message[]>(() => (data?.data?.replies as Message[]) ?? [], [data]);
-  // The thread's people are followed too: a reply from somebody not in the
-  // conversation's loaded messages would otherwise have no dot or name.
-  usePresence(
-    [root, ...replies].flatMap((m) => (m ? [m.userId, ...Object.values(m.reactions ?? {}).flat()] : []))
-  );
-
-  // A thread is read from the top — the question is the point of it — but a
-  // reply arriving while you are in it should be visible without scrolling.
-  const newestReplyId = replies[replies.length - 1]?.id;
-  // A reply found by search is where the thread opens, rather than at its newest.
-  const listRef = useRef<HTMLDivElement>(null);
-  const [lit, setLit] = useState<string | null>(foundId ?? null);
-  const shownFoundRef = useRef<string | null>(null);
-  useEffect(() => setLit(foundId ?? null), [foundId]);
-  useEffect(() => {
-    if (!foundId || shownFoundRef.current === foundId) return;
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${foundId}"]`);
-    if (!el) return;
-    shownFoundRef.current = foundId;
-    el.scrollIntoView({ block: 'center' });
-    el.focus({ preventScroll: true });
-    const t = window.setTimeout(() => setLit(null), FOUND_LIT_MS);
-    return () => window.clearTimeout(t);
-  }, [foundId, replies]);
-  const stayedAtFoundRef = useRef(false);
-  useEffect(() => {
-    if (!newestReplyId) return;
-    // The first time it has replies, a thread opened at a found reply stays there.
-    if (foundId && !stayedAtFoundRef.current) {
-      stayedAtFoundRef.current = true;
-      return;
-    }
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [newestReplyId, foundId]);
-
-  // One still on its way out has no id the server knows yet.
-  const newestSentId = useMemo(() => replies.filter((m) => !m.pending).pop()?.id, [replies]);
-
-  // An open thread in front of you is read: its replies turn to a double tick
-  // for whoever wrote them. A tab in the background has not been read yet.
-  useEffect(() => {
-    if (!newestSentId) return;
-    const read = () => {
-      if (document.visibilityState !== 'visible') return;
-      channelsApi.markThreadRead(newestSentId).catch(() => {
-        // Marked again on the next reply, or the next time the thread opens.
-      });
-    };
-    read();
-    document.addEventListener('visibilitychange', read);
-    return () => document.removeEventListener('visibilitychange', read);
-  }, [newestSentId]);
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draft.trim() || !onSend) return;
-    onSend(draft.trimEnd());
-    setDraft('');
-  };
-
-  return (
-    <aside className="absolute inset-0 z-20 flex flex-col bg-background lg:static lg:z-auto lg:w-96 lg:shrink-0 lg:border-l lg:border-border">
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">Thread</h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {replies.length === 0 ? 'No replies yet' : replyCountLabel(replies.length)}
-          </p>
-        </div>
-        <Button variant="ghost" size="icon" aria-label="Close thread" onClick={onClose}>
-          <X className="h-5 w-5" />
-        </Button>
-      </div>
-
-      <div ref={listRef} className="flex-1 space-y-1 overflow-y-auto p-4">
-        {isLoading && <p className="text-sm text-muted-foreground">Loading thread…</p>}
-        {error && (
-          <p className="text-sm text-muted-foreground">
-            {apiErrorMessage(error, 'Could not load that thread.')}
-          </p>
-        )}
-        {root && (
-          // A thread's pictures are its own: the root's and its replies'.
-          <ImageGallery>
-            {/* The message the thread is about, whatever became of it: a root
-                is soft-deleted and keeps its place precisely so the replies
-                under it still have a parent, and it renders as the tombstone
-                MessageBubble already knows how to draw. */}
-            <MessageBubble
-              message={root}
-              isOwn={root.userId === currentUserId}
-              status={statusOf(root.userId)}
-              note={personOf(root.userId)?.note}
-              grouped={false}
-              currentUserId={currentUserId}
-              nameOf={nameOf}
-              canDeleteBot={canDeleteBot}
-              ownChat={ownChat}
-              onToggleReaction={onToggleReaction}
-              onPatch={onPatch}
-            />
-            <div className="my-3 flex items-center gap-3">
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-xs font-medium text-muted-foreground">
-                {replies.length === 0 ? 'No replies yet' : replyCountLabel(replies.length)}
-              </span>
-              <div className="h-px flex-1 bg-border" />
-            </div>
-            {replies.map((reply, i) => {
-              const previous = replies[i - 1];
-              const sameAuthor = !!previous && authorKey(previous) === authorKey(reply);
-              const closeInTime =
-                previous != null &&
-                new Date(reply.createdAt).getTime() - new Date(previous.createdAt).getTime() <
-                  5 * 60 * 1000;
-              return (
-                <MessageBubble
-                  key={reply.clientKey ?? reply.id}
-                  message={reply}
-                  isOwn={reply.userId === currentUserId}
-                  status={statusOf(reply.userId)}
-                  note={personOf(reply.userId)?.note}
-                  grouped={sameAuthor && closeInTime}
-                  currentUserId={currentUserId}
-                  nameOf={nameOf}
-                  canDeleteBot={canDeleteBot}
-                  ownChat={ownChat}
-                  onToggleReaction={onToggleReaction}
-                  onPatch={onPatch}
-                  found={lit === reply.id}
-                />
-              );
-            })}
-            <div ref={endRef} />
-          </ImageGallery>
-        )}
-      </div>
-
-      {onSend ? (
-        <form onSubmit={submit} className="relative shrink-0 border-t border-border p-4">
-          <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-4 right-4" />
-          <div className="flex items-end gap-2">
-            <FormattedTextarea
-              value={draft}
-              onValueChange={setDraft}
-              placeholder="Reply…"
-              aria-label="Reply in thread"
-              ref={replyRef}
-              className="min-h-10 py-2"
-              onTyped={suggestions.onType}
-              onSelect={(e) => suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
-              onBlur={suggestions.close}
-              onKeyDown={(e) => {
-                if (suggestions.onKey(e)) return;
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit(e);
-                }
-              }}
-            />
-            <Button type="submit" size="icon" disabled={!draft.trim()} className="shrink-0" aria-label="Send reply">
-              <Send className="h-5 w-5" />
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <p className="shrink-0 border-t border-border p-4 text-sm text-muted-foreground">
-          Later events of this change appear here.
-        </p>
-      )}
-    </aside>
-  );
-}
-
-/** Who has read a message, in the order they read it. */
-function ReadByDialog({ messageId, onClose }: { messageId: string | null; onClose: () => void }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['message-reads', messageId],
-    queryFn: () => channelsApi.messageReads(messageId!),
-    enabled: !!messageId,
-  });
-  const reads = data?.data ?? [];
-
-  return (
-    <Dialog open={!!messageId} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Read by</DialogTitle>
-          <DialogDescription>
-            Everybody in this conversation who has read as far as this message.
-          </DialogDescription>
-        </DialogHeader>
-        {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!isLoading && reads.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nobody has read it yet.</p>
-        )}
-        <ul className="max-h-64 space-y-1 overflow-y-auto">
-          {reads.map((r: any) => (
-            <li key={r.userId} className="flex items-center justify-between gap-3 text-sm">
-              <span className="truncate">{r.name}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {formatRelativeTime(r.readAt)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Who is typing, in the space under the message box, which is there anyway so
+ * Who is typing, in the line under the message box, which is there anyway so
  * nothing moves when it appears.
  */
 function TypingLine({ names }: { names: string[] }) {
   const text = typingText(names);
+  // Each name in bold, as the board has it: "**Mia** is typing…".
+  const pieces: Array<{ text: string; name: boolean }> = [];
+  let rest = text;
+  for (const name of names.slice(0, 2)) {
+    const at = rest.indexOf(name);
+    if (at < 0) continue;
+    if (at > 0) pieces.push({ text: rest.slice(0, at), name: false });
+    pieces.push({ text: name, name: true });
+    rest = rest.slice(at + name.length);
+  }
+  if (rest) pieces.push({ text: rest, name: false });
   return (
     <div
-      className="pointer-events-none absolute bottom-0.5 left-[4.25rem] right-4 flex h-3.5 items-center gap-1.5 text-[11px] leading-[14px] text-muted-foreground"
+      className="pointer-events-none flex h-6 items-center px-1 pt-1.5 text-caption text-muted-foreground"
       aria-live="polite"
       data-testid="typing-indicator"
     >
       {text && (
-        <>
-          <span className="flex shrink-0 items-end gap-0.5" aria-hidden="true">
-            {[0, 150, 300].map((delay) => (
-              <span
-                key={delay}
-                className="h-1 w-1 animate-bounce rounded-full bg-muted-foreground motion-reduce:animate-none"
-                style={{ animationDelay: `${delay}ms` }}
-              />
-            ))}
-          </span>
-          <span className="truncate">{text}</span>
-        </>
+        <span className="truncate">
+          {pieces.map((p, i) =>
+            p.name ? (
+              <b key={i} className="font-semibold text-foreground">
+                {p.text}
+              </b>
+            ) : (
+              <span key={i}>{p.text}</span>
+            )
+          )}
+        </span>
       )}
     </div>
   );
 }
+
+/** A first name, as the line under the message box says who is typing. */
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] || name;
+}
+

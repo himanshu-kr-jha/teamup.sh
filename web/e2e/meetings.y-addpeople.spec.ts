@@ -22,11 +22,11 @@ test.describe('adding people to a call already going', () => {
 
     // A calls B, and both are in. A call, so it stays a call when somebody is added.
     await caller.page.goto(`/chat/${toSam.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(sam.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
     await sam.page.getByRole('button', { name: 'Answer' }).click();
-    await expect(caller.page.getByText(/In a call · 2/)).toBeVisible({ timeout: 30_000 });
-    await expect(sam.page.getByText(/In a call · 2/)).toBeVisible({ timeout: 30_000 });
+    await expect(caller.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2', { timeout: 30_000 });
+    await expect(sam.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2', { timeout: 30_000 });
     const callPath = new URL(caller.page.url()).pathname;
     expect(callPath).toMatch(/^\/calls\//);
 
@@ -57,14 +57,16 @@ test.describe('adding people to a call already going', () => {
     // She answers, and is in this call with both of them, with her microphone on as in any call.
     await alice.page.getByRole('button', { name: 'Answer' }).click();
     await expect(alice.page).toHaveURL(new RegExp(`${callPath}$`));
-    await expect(alice.page.getByText(/In a call · 3/)).toBeVisible({ timeout: 30_000 });
+    await expect(alice.page.getByTestId('call-heading')).toHaveAttribute('data-people', '3', { timeout: 30_000 });
     await expect(alice.page.getByRole('button', { name: 'Turn your microphone off' })).toBeVisible({ timeout: 20_000 });
-    await expect(caller.page.getByText(/In a call · 3/)).toBeVisible({ timeout: 30_000 });
-    await expect(sam.page.getByText(/In a call · 3/)).toBeVisible({ timeout: 30_000 });
+    await expect(caller.page.getByTestId('call-heading')).toHaveAttribute('data-people', '3', { timeout: 30_000 });
+    await expect(sam.page.getByTestId('call-heading')).toHaveAttribute('data-people', '3', { timeout: 30_000 });
     await expect(caller.page.getByText(ringingAlice)).toHaveCount(0);
 
     // B adds D, who turns it down: everybody in the call is told, and the call goes on.
-    await sam.page.getByRole('button', { name: 'Add people' }).click();
+    // On a phone Add people is in the People panel, from People in the title bar (PhoneCall board).
+    await sam.page.getByRole('button', { name: /^People, / }).click();
+    await sam.page.getByRole('button', { name: 'Add people or invite a guest' }).click();
     const samDialog = sam.page.getByRole('dialog', { name: 'Add people' });
     await expect(samDialog.getByRole('list', { name: 'People' }).getByText(PEOPLE.alice.name, { exact: true })).toHaveCount(0);
     await samDialog.getByLabel('Find people').fill('ann');
@@ -84,7 +86,7 @@ test.describe('adding people to a call already going', () => {
     await caller.page.waitForTimeout(2_000);
     for (const who of [caller, sam, alice]) {
       await expect(who.page).toHaveURL(new RegExp(`${callPath}$`));
-      await expect(who.page.getByText(/In a call · 3/)).toBeVisible();
+      await expect(who.page.getByTestId('call-heading')).toHaveAttribute('data-people', '3');
     }
 
     // Ringing her again is allowed, and cancelling stops her ring.

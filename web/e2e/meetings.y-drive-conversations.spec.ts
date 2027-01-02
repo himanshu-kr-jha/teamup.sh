@@ -204,6 +204,18 @@ test.describe('Drive stage 6: Drive and conversations', () => {
       expect(await scrollsSideways(phone.page)).toBe(false);
       expect((await layoutProblems(phone.page, { phone: true })).problems).toEqual([]);
       await shot(phone.page, `list-phone-${theme}`);
+      // A row's menu on a phone is a sheet from the foot of the screen, as in My files.
+      await convRow(phone.page, `big-${ann.tag}.pdf`).getByRole('button', { name: `More actions for big-${ann.tag}.pdf`, exact: true }).click();
+      const sheet = phone.page.getByRole('dialog');
+      await expect(sheet.getByRole('button', { name: 'Save to My files', exact: true })).toBeVisible();
+      await expect(sheet.getByRole('button', { name: 'Remove from conversation', exact: true })).toBeVisible();
+      // Pictured once it has slid in, with every action inside the screen.
+      await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+      const last = await sheet.getByRole('button', { name: 'Remove from conversation', exact: true }).boundingBox();
+      expect(last && last.y + last.height).toBeLessThanOrEqual(PHONE.height);
+      await shot(phone.page, `sheet-phone-${theme}`);
+      await phone.page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
     }
 
     // Somebody who has sent nothing sees the empty state.

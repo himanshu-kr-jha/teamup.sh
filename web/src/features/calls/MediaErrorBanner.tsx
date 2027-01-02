@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from '@teamup/ui/button';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, Track, type Participant, type TrackPublication } from 'livekit-client';
 import { TriangleExclamationPoint, X } from 'lucide-react';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { markReported, mediaFailure, type InputDevice, type MediaFailure } from './mediaErrors';
 
 const DEVICE_OF: Partial<Record<Track.Source, InputDevice>> = {
@@ -62,7 +63,7 @@ export function MediaErrorBanner({ hidden }: { hidden: boolean }) {
     <div
       role="alert"
       data-testid="media-error"
-      className="flex items-start gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300"
+      className="mx-3 mt-2 flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive-subtle px-3 py-2.5 text-sm text-destructive-subtle-foreground sm:mx-5"
     >
       <TriangleExclamationPoint className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 leading-snug">
@@ -70,15 +71,9 @@ export function MediaErrorBanner({ hidden }: { hidden: boolean }) {
           <p key={f.device}>{f.text}</p>
         ))}
       </div>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        title="Dismiss"
-        onClick={() => setFailures({})}
-        className="-my-1 -mr-1 inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-red-500/20"
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <IconButton label="Dismiss" size="sm" className="-my-1 -mr-1 hover:bg-destructive/10" onClick={() => setFailures({})}>
+        <X aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }

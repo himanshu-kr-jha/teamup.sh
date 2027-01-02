@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Users } from 'lucide-react';
 import { useSharedWithMe, type DriveItem, type SharedItem } from './api';
 import { useDriveSection } from './DriveShell';
-import { ListHeader, useDriveDownload } from './FolderPage';
-import { ItemRow, whenLabel } from './ItemRow';
+import { useDriveDownload } from './FolderPage';
+import { ItemRow, ListHeader, whenLabel } from './ItemRow';
+import { DriveEmpty, ListSkeleton, LoadError, PageHeader } from './states';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
@@ -33,26 +33,17 @@ export function SharedPage() {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
-        <h1 className="min-w-0 truncate text-xl font-semibold">Shared with me</h1>
-        <p className="mt-1 text-xs text-muted-foreground">Files and folders other people shared with you or with a team you are on.</p>
-      </header>
+      <PageHeader title="Shared with me" />
+      <p className="shrink-0 border-b border-border px-4 py-2 text-caption text-muted-foreground lg:px-6">
+        Files and folders other people shared with you or with a team you are on.
+      </p>
       <div className="min-h-0 flex-1 overflow-y-auto pb-24 lg:pb-6">
         {isError ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm text-muted-foreground">Could not load what was shared with you.</p>
-            <Button variant="outline" onClick={() => void refetch()}>
-              Try again
-            </Button>
-          </div>
+          <LoadError message="Could not load what was shared with you." onRetry={() => void refetch()} />
         ) : !data ? (
-          <div className="flex justify-center py-16">
-            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
-          </div>
+          <ListSkeleton />
         ) : items.length === 0 ? (
-          <p data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">
-            {NOTHING_SHARED}
-          </p>
+          <DriveEmpty icon={<Users />} words={NOTHING_SHARED} />
         ) : (
           <div role="grid" aria-label="Shared with me" className="lg:px-4">
             <ListHeader second="Shared by" third="Shared" last="Your role" lastAlign="left" />

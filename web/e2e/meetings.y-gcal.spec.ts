@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf, iso } from './support/meetings';
+import { apiAs, idOf, iso, createOnCalendar, eventMenu } from './support/meetings';
 import { PEOPLE } from './support/people';
 
 const PORT = Number(process.env.E2E_GOOGLE_PORT ?? 18091);
@@ -112,7 +112,7 @@ test.describe('Google Calendar', () => {
       await page.goto('/calendar');
       await page.getByRole('button', { name: 'Connect Google Calendar' }).click();
       // Google's page, and straight back.
-      await expect(page).toHaveURL(/\/calendar/);
+      await expect(page).toHaveURL(/\/meetings/);
       await expect(page.getByText('Google Calendar connected.', { exact: false }).first()).toBeVisible();
       await expect(page).not.toHaveURL(/google=/);
 
@@ -192,7 +192,7 @@ test('an entry goes on your own calendar with its notes', async ({ as }) => {
   const alice = await as('alice');
   const page = alice.page;
   await page.goto('/calendar?view=day');
-  await page.getByRole('button', { name: 'Add entry' }).click();
+  await createOnCalendar(page, 'Add entry');
   const dialog = page.getByRole('dialog', { name: 'Add an entry' });
   await expect(dialog.getByRole('button', { name: /Entry/, pressed: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Add to calendar' })).toBeDisabled();
@@ -216,14 +216,16 @@ test('an entry goes on your own calendar with its notes', async ({ as }) => {
   const shown = page.getByRole('dialog', { name: `Workshop at ACME ${stamp}` });
   await expect(shown.getByText('Your entry')).toBeVisible();
   await expect(shown.getByText('Agreed the pilot scope.', { exact: false })).toBeVisible();
-  await shown.getByRole('button', { name: 'Remove' }).click();
+  await eventMenu(page, 'Remove');
   await shown.getByRole('button', { name: 'Remove' }).click();
   await expect(entry).toHaveCount(0);
 
   // The calendar's buttons still fit a phone.
   const phone = await as('alice', { phone: 'android' });
   await phone.page.goto('/calendar');
-  await expect(phone.page.getByRole('button', { name: 'Add entry' })).toBeVisible();
+  // Add entry is under the round + over the day.
+  await phone.page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(phone.page.getByRole('menuitem', { name: 'Add entry' })).toBeVisible();
   expect(await phone.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await phone.page.screenshot({ path: 'test-results/entry-phone.png' });
 });

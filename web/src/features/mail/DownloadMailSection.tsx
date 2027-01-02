@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Download, LoaderCircle, Trash2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { exportApi, exportBusy, exportProblem, exportStateLine, exportStateTitle, foldersToSend, MAIL_EXPORT_KEYS, type MailExport } from './exportMail';
@@ -77,13 +77,7 @@ export function DownloadMailSection() {
     });
 
   return (
-    <section aria-label="Download my mail" className="space-y-3" data-testid="mail-export-section">
-      <h4 className="text-sm font-medium">Download my mail</h4>
-      <p className="text-sm text-muted-foreground">
-        Get a copy of your mail as one .zip file with a .mbox file for each folder, which Thunderbird, Apple Mail and most mail apps can open. Spam is left
-        out. The file is kept for 7 days.
-      </p>
-
+    <div className="space-y-3" data-testid="mail-export-section">
       <div className="space-y-2">
         <div className="flex items-start gap-2">
           <input
@@ -91,7 +85,7 @@ export function DownloadMailSection() {
             type="checkbox"
             checked={onlySome}
             onChange={(e) => setOnlySome(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
           />
           <Label htmlFor={choiceId} className="font-normal leading-snug">
             Only some folders
@@ -106,7 +100,7 @@ export function DownloadMailSection() {
                     type="checkbox"
                     checked={chosen.has(f.path)}
                     onChange={() => toggle(f.path)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                   />
                   <span className="min-w-0 flex-1 break-words">{f.path}</span>
                   <span className="shrink-0 tabular-nums text-xs text-muted-foreground">{f.messages}</span>
@@ -171,12 +165,12 @@ export function DownloadMailSection() {
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
 function StateIcon({ state }: { state: MailExport['state'] }) {
-  if (state === 'ready') return <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />;
+  if (state === 'ready') return <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />;
   if (state === 'failed') return <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />;
   return <LoaderCircle className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />;
 }

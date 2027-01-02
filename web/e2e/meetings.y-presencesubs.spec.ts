@@ -9,7 +9,9 @@ import { apiAs, idOf } from './support/meetings';
 const SHOTS = 'test-results/presencesubs';
 const dotIn = (scope: Locator) => scope.getByRole('img', { name: /^(Available|Busy|Away|On leave)/ });
 const listDot = (page: Page, conversationId: string) => dotIn(page.locator(`[data-conversation="${conversationId}"]`));
-const headerDot = (page: Page, name: RegExp) => dotIn(page.getByRole('heading', { level: 2, name }));
+// The dot sits on the person's photo, beside the name in the conversation's header.
+const headerDot = (page: Page, name: RegExp) =>
+  dotIn(page.locator('header').filter({ has: page.getByRole('heading', { level: 2, name }) }));
 
 /** Every presence frame a page's socket receives, as the people each names. */
 function presenceFrames(page: Page) {
@@ -59,7 +61,7 @@ test.describe('presence follows the people a page shows', () => {
     const heard = frames.about(idOf('pat')).length;
     const second = await pat.context.newPage();
     await second.goto('/chat');
-    await expect(second.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Your account' })).toBeVisible();
     await owner.page.waitForTimeout(3_000);
     expect(frames.about(idOf('pat')).length, "Pat's second tab was announced").toBe(heard);
     await second.close();
@@ -132,7 +134,7 @@ test.describe('presence follows the people a page shows', () => {
     await pat.page.goto(`/chat/${room.id}`);
     await expect(dot).toHaveAccessibleName(/^Available/, { timeout: 15_000 });
 
-    await pat.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await pat.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
     await expect(ring).toBeVisible({ timeout: 20_000 });
     await ring.getByRole('button', { name: 'Answer' }).click();

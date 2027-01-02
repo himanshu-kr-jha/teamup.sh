@@ -2,8 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { Undo2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { MAIL_UNDO_MS, movedWords, type FolderKey, type MoveTo } from './list';
 import { MAIL_KEYS, mailError, mailReadApi, type Previous, type ThreadPage } from './readApi';
 
@@ -130,7 +130,7 @@ export function UndoToast() {
     <div
       role="status"
       data-testid="mail-undo"
-      className="absolute bottom-4 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
+      className="absolute bottom-4 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-small shadow-menu lg:bottom-6"
     >
       <Undo2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>{movedWords(to)}</span>

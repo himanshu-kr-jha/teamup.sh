@@ -95,6 +95,7 @@ web/coverage/
 web/test-results/
 web/playwright-report/
 web/e2e-shots/
+web/revamp-walk/
 
 # Turbo
 .turbo/

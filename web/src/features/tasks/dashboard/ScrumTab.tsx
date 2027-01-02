@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTaskNews } from '@/features/notifications/unreadTasks';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { scrumsApi } from '@/shared/api/client';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import type { ScrumOrder, TaskCounts } from '@/shared/types/dashboard';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { DANGER_TEXT } from '../dueDate';
@@ -125,13 +125,9 @@ export function ScrumTab() {
             {updatedOnly ? (
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="updated-notice">
                 <span>Only tasks with news for you, in your order.</span>
-                <button
-                  type="button"
-                  className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => setUpdated(false)}
-                >
+                <Button variant="link" size="sm" className="text-xs font-medium text-foreground" onClick={() => setUpdated(false)}>
                   Show all tasks
-                </button>
+                </Button>
               </p>
             ) : orderError ? (
               <p role="status" className={cn('text-xs', DANGER_TEXT)}>

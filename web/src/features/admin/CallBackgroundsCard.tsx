@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, LoaderCircle, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuthStore } from '@/shared/store/authStore';
 import {
   CALL_BACKGROUNDS_QUERY_KEY,

@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { describe, expect, it } from 'vitest';
-import { RECORDING_TOPIC, afterStartFailed, recordingFromPacket, recordingShown } from './recordingModel';
+import { RECORDING_TOPIC, afterStartFailed, recordingFromPacket, recordingShown, roomSaysRecording, LATE_ROOM_WORD_MS } from './recordingModel';
 
 // Acceptance tests for call recording, written before the build from
 // .scratch/call-recording-live/spec.md (A7, B3, B4, E4).
@@ -47,6 +47,16 @@ describe('call recording', () => {
     expect(recordingShown(false, true)).toBe(true);
     expect(recordingShown(true, true)).toBe(true);
     expect(recordingShown(false, false)).toBe(false);
+  });
+
+  it('a room that says recording just after the server said it stopped is late, and is not believed', () => {
+    // Stopped a second after it started: the recorder comes up after the stop, and
+    // LiveKit's "recording" for it arrives once the server has already said stopped.
+    expect(roomSaysRecording(true, { stoppedAt: 1_000, now: 3_000 })).toBe(false);
+    expect(roomSaysRecording(true, { stoppedAt: null, now: 3_000 })).toBe(true);
+    expect(roomSaysRecording(false, { stoppedAt: null, now: 3_000 })).toBe(false);
+    // Long after, it is a new recording whose start packet was lost: it shows.
+    expect(roomSaysRecording(true, { stoppedAt: 1_000, now: 1_000 + LATE_ROOM_WORD_MS + 1 })).toBe(true);
   });
 
   it('a 409 on start shows the recording as running', () => {

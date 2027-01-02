@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  mailStorageLine,
+  filterThreads,
+  fromPerson,
+  positionWords,
+  type ThreadItem,
   FOLDER_LABEL,
   FOLDER_ROLES,
   MAIL_UNDO_MS,
@@ -182,5 +187,50 @@ describe('other folders (stage 10)', () => {
     expect(folderLabel('junk')).toBe('Spam');
     expect(offersArchive(otherFolderKey('b7'))).toBe(true);
     expect(emptyWords(otherFolderKey('b7'), false)).toBe('Nothing in this folder.');
+  });
+});
+
+describe('list filters (MailMain board: All, Unread, From people, Attachments)', () => {
+  const row = (over: Partial<ThreadItem>): ThreadItem => ({
+    id: Math.random().toString(36),
+    subject: 's',
+    from: [{ name: 'Mia Kapoor', address: 'mia@outside.test' }],
+    snippet: '',
+    receivedAt: '2026-12-30T11:42:00Z',
+    unread: false,
+    hasAttachments: false,
+    count: 1,
+    ...over,
+  });
+  const mia = row({ unread: true });
+  const bank = row({ from: [{ name: 'Bank', address: 'alerts@bank.test' }], hasAttachments: true });
+  const gh = row({ from: [{ name: 'GitHub', address: 'notifications@github.com' }] });
+  const org = row({ from: [{ name: 'TeamUp', address: 'noreply@e2e.test', organization: true }] });
+  const all = [mia, bank, gh, org];
+
+  it('keeps every row for All, the unread ones for Unread, those with files for Attachments', () => {
+    expect(filterThreads(all, 'all')).toEqual(all);
+    expect(filterThreads(all, 'unread')).toEqual([mia]);
+    expect(filterThreads(all, 'attachments')).toEqual([bank]);
+  });
+
+  it('leaves out automatic senders for From people', () => {
+    expect(filterThreads(all, 'people')).toEqual([mia]);
+    expect(fromPerson(row({ from: [{ address: 'no-reply@x.test' }] }))).toBe(false);
+    expect(fromPerson(row({ from: [{ address: 'ravi@x.test' }] }))).toBe(true);
+  });
+
+  it('says where the open conversation is in the list: "3 of 40"', () => {
+    expect(positionWords(['a', 'b', 'c'], 'c', 40)).toBe('3 of 40');
+    expect(positionWords(['a', 'b', 'c'], 'c', 0)).toBe('3 of 3');
+    expect(positionWords(['a'], 'z', 10)).toBe('');
+  });
+});
+
+describe('the storage line at the foot of the folders (MailMain board)', () => {
+  it('says "Mail and Drive: 3.4 of 10 GB", or the use alone with no limit', () => {
+    const GB = 1024 ** 3;
+    expect(mailStorageLine(3.4 * GB, 10 * GB)).toBe('Mail and Drive: 3.4 GB of 10 GB');
+    expect(mailStorageLine(3.4 * GB, null)).toBe('Mail and Drive: 3.4 GB used');
   });
 });

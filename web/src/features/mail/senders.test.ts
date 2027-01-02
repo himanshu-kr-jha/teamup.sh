@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { logoBox, rowSender, senderLook, unconfirmedNote } from './senders';
+import { logoBox, rowSender, senderLook, senderTint, SENDER_TINTS, unconfirmedNote } from './senders';
 
 // Sender pictures (.scratch/mail/spec.md, "Sender pictures and BIMI"): the
 // server says who a sender is; the screen only draws it, and never draws a
@@ -78,5 +78,28 @@ describe('unconfirmedNote', () => {
   it('says nothing about a sender the server confirmed, or does not know', () => {
     expect(unconfirmedNote({ name: 'Asha Patel', address: 'asha@example.com' })).toBe('');
     expect(unconfirmedNote(undefined)).toBe('');
+  });
+});
+
+// MailMain and PhoneMail boards: initials sit on a soft colour of their own, the
+// same for a sender every time, and a machine (billing@, no-reply@) gets a
+// rounded square where a person gets a circle.
+describe('senderTint', () => {
+  it('gives the same sender the same colour every time, whatever the case of the address', () => {
+    const a = senderTint({ name: 'Mia Kapoor', address: 'mia@example.com' });
+    expect(senderTint({ name: 'Mia K', address: 'MIA@example.com' })).toEqual(a);
+    expect(SENDER_TINTS).toContain(a.tint);
+  });
+  it('spreads senders over the colours', () => {
+    const tints = new Set(['mia@x.com', 'pat@x.com', 'sam@x.com', 'neha@x.com', 'ravi@x.com', 'alice@x.com', 'bob@x.com', 'omar@x.com'].map((address) => senderTint({ address }).tint));
+    expect(tints.size).toBeGreaterThan(3);
+  });
+  it('draws a person round and a machine square', () => {
+    expect(senderTint({ name: 'Pat Lee', address: 'pat@example.com' }).shape).toBe('round');
+    expect(senderTint({ name: 'AWS Billing', address: 'billing@aws.example' }).shape).toBe('square');
+    expect(senderTint({ address: 'no-reply@github.com' }).shape).toBe('square');
+  });
+  it('has a colour for nobody at all', () => {
+    expect(SENDER_TINTS).toContain(senderTint(undefined).tint);
   });
 });

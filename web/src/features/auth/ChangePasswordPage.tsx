@@ -3,16 +3,16 @@ import { CircleExclamationPoint, KeyRound, LoaderCircle } from 'lucide-react';
 import { authApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { signOutLocally } from './session';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/shared/components/ui/card';
+} from '@teamup/ui/card';
 
 /**
  * Where somebody lands after signing in with the password an administrator

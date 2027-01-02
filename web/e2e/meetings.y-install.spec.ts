@@ -65,7 +65,7 @@ test.describe('TeamUp as an app on a phone', () => {
     await expect(banner).toHaveCount(0);
     expect(await sam.page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(1);
 
-    await sam.page.goto('/settings');
+    await sam.page.goto('/settings?tab=profile');
     await expect(sam.page.getByTestId('install-card')).toContainText('TeamUp is installed on this device.');
     expect(sam.problems).toEqual([]);
   });
@@ -95,7 +95,7 @@ test.describe('TeamUp as an app on a phone', () => {
     await alice.page.waitForTimeout(1000);
     await expect(banner).toHaveCount(0);
 
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     const card = alice.page.getByTestId('install-card');
     await expect(card).toContainText('Add to Home Screen');
     expect(alice.problems).toEqual([]);
@@ -122,9 +122,15 @@ test.describe('TeamUp as an app on a phone', () => {
       await settled(page);
       const b = (await banner.boundingBox())!;
       const main = (await page.locator('main').boundingBox())!;
-      const bar = (await page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox())!;
       expect(main.y + main.height, 'the page ends above the suggestion').toBeLessThanOrEqual(b.y + 0.5);
-      expect(b.y + b.height, 'the suggestion ends above the sections').toBeLessThanOrEqual(bar.y + 0.5);
+      // An open conversation on a phone is the whole screen, with no sections under it (PhoneThread board).
+      const sections = page.getByRole('navigation', { name: 'Sections', exact: true });
+      if (await sections.isVisible()) {
+        const bar = (await sections.boundingBox())!;
+        expect(b.y + b.height, 'the suggestion ends above the sections').toBeLessThanOrEqual(bar.y + 0.5);
+      } else {
+        expect(b.y + b.height, 'the suggestion ends on the screen').toBeLessThanOrEqual(page.viewportSize()!.height + 0.5);
+      }
       expect(b.x).toBeGreaterThanOrEqual(0);
       expect(b.x + b.width).toBeLessThanOrEqual(390);
       return b;

@@ -4,6 +4,7 @@ import { expect, test, type Session } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { OWNER, PASSWORD, type Person } from './support/people';
+import { sectionLink } from './support/settings';
 
 // TeamUp Drive, stage 5: Team folders and the organization folder
 // (.scratch/drive/spec.md section 5, criteria TF-10, TF-11, TF-12, TF-16 and
@@ -126,6 +127,7 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       const teamEmpty = words(`Nothing in ${alpha.name}'s folder yet. Everybody on the team can add files here.`).source.replace(/\$$/, '');
       await expect(page.getByTestId('drive-empty')).toHaveText(new RegExp(teamEmpty));
       await expect(page.getByRole('button', { name: 'Upload', exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toBeVisible();
       await shot(page, 'team-empty-desktop-light');
 
       // The organization folder opens from its entry.
@@ -229,14 +231,14 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       await expect(page.getByTestId('drive-empty')).toHaveText(ORG_EMPTY);
       await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Upload folder', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
       await expect(uploadInput(page)).toHaveCount(0);
       await shot(page, 'org-viewer-desktop-light');
 
       const phone = await as(cid.person, { phone: 'android', theme: 'dark', ...PHONE });
       await phone.page.goto(`/drive/folder/${orgRoot}`);
       await expect(phone.page.getByTestId('drive-empty')).toHaveText(ORG_EMPTY);
-      await expect(phone.page.getByTestId('drive-upload-fab')).toHaveCount(0);
+      await expect(phone.page.getByTestId('drive-new-fab')).toHaveCount(0);
       expect(await scrollsSideways(phone.page)).toBe(false);
       await shot(phone.page, 'org-viewer-phone-dark');
 
@@ -265,7 +267,7 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       for (const theme of ['dark', 'light'] as const) {
         const phone = await as('owner', { phone: 'android', theme, ...PHONE });
         await phone.page.goto('/organization');
-        await phone.page.getByRole('tab', { name: 'Teams' }).click();
+        await sectionLink(phone.page, 'Teams').click();
         const del = phone.page.getByRole('button', { name: `Delete the team ${delta.name}`, exact: true });
         await del.scrollIntoViewIfNeeded();
         await del.click();
@@ -290,7 +292,7 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       // A team whose folder holds no file asks nothing about it.
       const o = await as('owner', { theme: 'dark' });
       await o.page.goto('/organization');
-      await o.page.getByRole('tab', { name: 'Teams' }).click();
+      await sectionLink(o.page, 'Teams').click();
       await o.page.getByRole('button', { name: `Delete the team ${quiet.name}`, exact: true }).click();
       const quietDialog = o.page.getByRole('dialog', { name: `Delete ${quiet.name}?` });
       await expect(quietDialog).toBeVisible();

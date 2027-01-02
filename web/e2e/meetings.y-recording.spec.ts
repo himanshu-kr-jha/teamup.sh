@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, restoreCallAllowance, sql } from './support/meetings';
+import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, restoreCallAllowance, sql, openCallRow, callRow, openCallLog } from './support/meetings';
 import { PEOPLE } from './support/people';
 
 // Call recording, acceptance tests written before the build from
@@ -411,11 +411,9 @@ test.describe('call recording', () => {
     const owner = await apiAs('owner');
     const call = await owner.get(`/calls/${recordedCallId}`);
     await owner.dispose();
-    const heading = mia.page.getByRole('heading', { name: call.displayTitle ?? call.title, level: 3 });
-    const logName = `Show the log of ${call.displayTitle ?? call.title}`;
-    const logButton = mia.page.getByRole('button', { name: logName });
-    await mia.page.locator('div').filter({ has: heading }).filter({ has: logButton }).last().getByRole('button', { name: logName }).click();
-    const list = mia.page.getByRole('dialog', { name: 'Call log' }).getByTestId('call-recordings');
+    // A phone opens the call over the list, with its log and recording.
+    const opened = await openCallRow(mia.page, call.displayTitle ?? call.title);
+    const list = opened.getByTestId('call-recordings');
     await list.getByRole('button', { name: 'Play' }).first().click();
     const video = list.locator('video');
     const box = await video.boundingBox();
@@ -665,7 +663,7 @@ test.describe('call recording', () => {
     seedRecording(call.id, idOf('mia'), 'failed', 'It was stopped before the recorder had joined the call, so nothing was recorded.');
     const mia = await as('mia', { width: 375, height: 812 });
     await joinCall(mia.page, call.id);
-    await mia.page.getByRole('button', { name: 'Show the call log' }).click();
+    await openCallLog(mia.page);
     const list = mia.page.getByRole('dialog', { name: 'Call log' }).getByTestId('call-recordings');
     const saving = list.getByRole('listitem').filter({ hasText: 'Saving...' });
     const failed = list.getByRole('listitem').filter({ hasText: 'Not saved' });
@@ -738,11 +736,11 @@ test.describe('call recording', () => {
     const plain = await quietCall(owner, `History plain ${stamp}`, [idOf('mia'), idOf('alice')]);
     seedRecording(recorded.id, idOf('mia'), 'ready');
     for (const id of [recorded.id, plain.id]) sql(`UPDATE calls SET status = 'ended', ended_at = now() WHERE id = '${id}'`);
-    const mark = (page: Page, title: string) => page.getByRole('heading', { name: title, level: 3 }).locator('xpath=..').getByLabel('Recorded');
+    const mark = (page: Page, title: string) => callRow(page, title).getByText('Recording', { exact: true });
 
     const alice = await as('alice');
     await alice.page.goto('/calls');
-    await expect(alice.page.getByRole('heading', { name: `History plain ${stamp}`, level: 3 })).toBeVisible({ timeout: 20_000 });
+    await expect(callRow(alice.page, `History plain ${stamp}`)).toBeVisible({ timeout: 20_000 });
     await expect(mark(alice.page, `History recorded ${stamp}`)).toBeVisible();
     await expect(mark(alice.page, `History plain ${stamp}`)).toHaveCount(0);
 
@@ -766,7 +764,10 @@ test.describe('call recording', () => {
     const n = await notice(mia.page).boundingBox();
     expect(n && n.height <= 40, `one line: ${JSON.stringify(n)}`).toBe(true);
     expect(overlaps(n, await leave.boundingBox()), 'the notice does not cover the call controls').toBe(false);
+    // On a phone recording is under More (round one, ticket 09).
+    await mia.page.getByRole('button', { name: 'More call controls' }).click();
     await expect(recordButton(mia.page)).toBeInViewport();
+    await mia.page.keyboard.press('Escape');
     expect(await mia.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
     await mia.page.screenshot({ path: 'test-results/recording-phone.png' });
 

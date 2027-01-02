@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect } from './fixtures';
+import { sectionLink } from './settings';
 
 const PORT = Number(process.env.E2E_BITBUCKET_PORT ?? 18093);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -96,7 +97,7 @@ export async function fakeBitbucket() {
 /** The workspace owner connects Bitbucket from Organization, Integrations. */
 export async function connectBitbucket(page: Page, bitbucket: Awaited<ReturnType<typeof fakeBitbucket>>) {
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Integrations' }).click();
+  await sectionLink(page, 'Integrations').click();
   await page.getByLabel('1. Your workspace').fill('cognecto');
   await page.getByLabel('Key', { exact: true }).fill('e2e-key');
   await page.getByLabel('Secret').fill('e2e-secret');
@@ -108,7 +109,7 @@ export async function connectBitbucket(page: Page, bitbucket: Awaited<ReturnType
 /** Somebody links their own Bitbucket account under Settings. */
 export async function linkBitbucket(page: Page, bitbucket: Awaited<ReturnType<typeof fakeBitbucket>>, code: keyof typeof ACCOUNTS) {
   bitbucket.signInAs(code);
-  await page.goto('/settings');
+  await page.goto('/settings?tab=profile');
   await page.getByRole('button', { name: 'Link Bitbucket' }).click();
   await expect(page.getByText(`Linked as @${ACCOUNTS[code].nickname}`)).toBeVisible({ timeout: 20_000 });
 }

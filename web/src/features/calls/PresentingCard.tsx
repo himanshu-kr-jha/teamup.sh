@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { MonitorUp, MonitorX } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -34,14 +34,14 @@ export function PresentingCard({ size }: { size: 'stage' | 'corner' | 'strip' })
   return (
     <div
       className={cn(
-        'flex h-full w-full flex-col items-center justify-center bg-slate-900 text-center text-white',
+        'flex h-full w-full flex-col items-center justify-center bg-secondary text-center text-foreground',
         size === 'stage' ? 'gap-3 p-6' : size === 'corner' ? 'gap-1.5 p-2 pb-8' : 'gap-1 p-2'
       )}
       data-testid="presenting-card"
     >
       <span
         className={cn(
-          'flex shrink-0 items-center justify-center rounded-full bg-white/10 text-white',
+          'flex shrink-0 items-center justify-center rounded-full bg-primary-subtle text-primary-subtle-foreground',
           size === 'stage' ? 'h-14 w-14' : 'h-8 w-8'
         )}
       >
@@ -49,7 +49,7 @@ export function PresentingCard({ size }: { size: 'stage' | 'corner' | 'strip' })
       </span>
       <p className={cn('font-medium leading-tight', size === 'stage' ? 'text-base sm:text-lg' : 'text-xs')}>You are presenting</p>
       {size === 'stage' && (
-        <p className="max-w-xs text-sm leading-snug text-white/70">
+        <p className="max-w-xs text-sm leading-snug text-muted-foreground">
           Everybody else in the call sees your screen.
         </p>
       )}

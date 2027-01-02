@@ -1,10 +1,11 @@
+import { IconButton } from '@teamup/ui/button';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { integrationsApi, projectsApi } from '@/shared/api/client';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { ShowMoreButton, useShowMore } from '@/shared/components/ShowMore';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { PR_STATE, branchFor } from '../development';
 import { liveTaskQuery } from '../liveQuery';
@@ -68,7 +69,7 @@ export function DevelopmentValue({ task, data }: { task: TaskDetail; data: Devel
               return (
                 <li key={pr.id} className="min-w-0">
                   <a href={pr.url} target="_blank" rel="noopener noreferrer" className="group/pr flex items-start gap-1.5" title={`${pr.repository}#${pr.number}`}>
-                    <span className={cn('mt-[3px] inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[11px] font-medium', state.tone)}>
+                    <span className={cn('mt-[3px] inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-caption font-medium', state.tone)}>
                       <Icon className="h-3 w-3" aria-hidden="true" />
                       {state.label}
                     </span>
@@ -79,13 +80,13 @@ export function DevelopmentValue({ task, data }: { task: TaskDetail; data: Devel
                     <span aria-hidden="true">·</span>
                     <span className="truncate">{pr.author.name || `@${pr.author.login}`}</span>
                     {pr.checks === 'failing' && (
-                      <span className="inline-flex items-center gap-0.5 text-red-600">
+                      <span className="inline-flex items-center gap-0.5 text-destructive">
                         <X className="h-3 w-3" aria-hidden="true" />
                         checks failing
                       </span>
                     )}
                     {pr.checks === 'passing' && (
-                      <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                      <span className="inline-flex items-center gap-0.5 text-success">
                         <Check className="h-3 w-3" aria-hidden="true" />
                         checks passing
                       </span>
@@ -96,11 +97,11 @@ export function DevelopmentValue({ task, data }: { task: TaskDetail; data: Devel
                       {pr.reviewers.map((r) => (
                         <li key={r.login} className="flex min-w-0 items-center gap-1.5">
                           {r.state === 'approved' ? (
-                            <Check className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden="true" />
+                            <Check className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
                           ) : r.state === 'changes_requested' ? (
-                            <X className="h-3 w-3 shrink-0 text-red-600" aria-hidden="true" />
+                            <X className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" />
                           ) : (
-                            <CircleDot className="h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
+                            <CircleDot className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
                           )}
                           <span className="truncate">{r.name || `@${r.login}`}</span>
                           <span className="shrink-0 text-muted-foreground">{REVIEW[r.state] ?? r.state}</span>
@@ -188,14 +189,9 @@ function BranchName({ branch, taskKey }: { branch: string; taskKey: string }) {
       <div className="flex items-center gap-1 rounded-md border border-border bg-muted/40 py-0.5 pl-2 pr-0.5" title={`Or put ${taskKey} in a pull request's title or a commit message.`}>
         <GitBranch className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <code className="min-w-0 flex-1 truncate text-xs">{branch}</code>
-        <button
-          type="button"
-          onClick={copy}
-          aria-label="Copy branch name"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-        </button>
+        <IconButton size="sm" onClick={copy} label="Copy branch name" className="size-6 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5">
+          {copied ? <Check className="text-success" aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </IconButton>
       </div>
     </div>
   );

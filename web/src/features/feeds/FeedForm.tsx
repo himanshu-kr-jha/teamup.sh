@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
-import { Input } from '@/shared/components/ui/input';
+import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { choiceOf, defaultEvents, groupsFor, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';
@@ -28,6 +28,7 @@ import type {
   FeedVerifyMode,
   UpdateFeedRequest,
 } from './types';
+import { Button } from '@teamup/ui/button';
 
 const DEFAULT_HEADER = 'Authorization';
 
@@ -386,13 +387,14 @@ function OpenFeedForm({
                   <legend className="mb-1 flex w-full items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {group.name === 'Other' ? 'Other events' : group.name}
                     {group.events.length > 1 && (
-                      <button
+                      <Button
                         type="button"
-                        className="text-xs font-medium normal-case tracking-normal text-primary hover:underline"
+                        variant="link"
+                        className="text-xs normal-case tracking-normal"
                         onClick={() => setChosen({ mode: 'choose', selected: selectGroup(choice.selected, group) })}
                       >
                         {group.events.every((e) => choice.selected.has(e.name)) ? 'Clear' : 'Select all'}
-                      </button>
+                      </Button>
                     )}
                   </legend>
                   {group.events.map((e) => (

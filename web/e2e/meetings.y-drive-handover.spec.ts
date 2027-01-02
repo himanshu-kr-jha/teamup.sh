@@ -1,9 +1,11 @@
 import { type Page } from '@playwright/test';
 import { Api } from './support/api';
 import { expect, test } from './support/fixtures';
+import { activity } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { OWNER, PASSWORD, type Person } from './support/people';
+import { memberAction, memberMenuButton } from './support/settings';
 
 // TeamUp Drive, stage 7: Leaver hand-over in the deactivate flow
 // (.scratch/drive/spec.md section 7, criteria HO-16 to HO-18, and HO-19
@@ -87,9 +89,7 @@ const giveTo = 'Give their Drive files to';
 async function openDeactivate(page: Page, who: Someone) {
   await page.goto('/organization?tab=members');
   await page.getByRole('searchbox', { name: 'Search members' }).fill(who.name);
-  const button = page.getByRole('button', { name: `Deactivate ${who.name}`, exact: true });
-  await button.scrollIntoViewIfNeeded();
-  await button.click();
+  await memberAction(page, who.name, 'Deactivate…');
   const dialog = page.getByRole('dialog', { name: `Deactivate ${who.name}?` });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -148,7 +148,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       expect(new URL((await sent).url()).searchParams.get('filesTo')).toBe(ravi.id);
       await expect(dialog).toHaveCount(0);
       gone = true;
-      await expect(o.page.getByRole('button', { name: `Deactivate ${asha.name}`, exact: true })).toHaveCount(0);
+      await expect(memberMenuButton(o.page, asha.name)).toHaveCount(0);
 
       // The folder is in Ravi's Drive, named after Asha, saying where it came from, with her tree.
       const r = await as(ravi.person, { theme: 'dark' });
@@ -159,7 +159,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       await expect(r.page.getByTestId('drive-origin')).toHaveText(`From ${asha.name}`);
       await expect(row(r.page, 'brief.txt')).toBeVisible();
       await expect(row(r.page, 'Reports')).toBeVisible();
-      await expect(row(r.page, 'brief.txt')).toContainText(ravi.name);
+      await expect(row(r.page, 'brief.txt')).toContainText('You'); // Ravi owns it now, and the owner column says You for what is yours.
       await shot(r.page, 'handed-over-desktop-dark');
 
       // Mo, her manager, has nothing of hers; Ravi now counts her 3 KB.
@@ -246,7 +246,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       expect(new URL((await sent).url()).searchParams.has('filesTo')).toBe(false);
       await expect(dialog).toHaveCount(0);
       gone = true;
-      await expect(o.page.getByRole('button', { name: `Deactivate ${nia.name}`, exact: true })).toHaveCount(0);
+      await expect(memberMenuButton(o.page, nia.name)).toHaveCount(0);
 
       // Mo was given nothing.
       const moRoot = await mo.api.get(`/drive/folders/${await myFiles(mo.api)}`);
@@ -272,7 +272,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       // Mo is told, and the notification opens the folder.
       const m = await as(mo.person);
       await m.page.goto('/chat');
-      await m.page.getByRole('button', { name: /^Notifications/ }).click();
+      await activity(m.page).click();
       const note = m.page.getByText(words(`${asha.name}'s files are now in your Drive, in the folder ${asha.name}.`));
       await expect(note).toBeVisible();
       await shot(m.page, 'notification-desktop-light');
@@ -285,7 +285,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       await row(m.page, 'Reports').getByRole('link', { name: 'Reports', exact: true }).click();
       await expect(m.page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
       await expect(m.page.getByTestId('drive-origin')).toHaveText(`From ${asha.name}`);
-      await expect(row(m.page, 'notes.txt')).toContainText(mo.name);
+      await expect(row(m.page, 'notes.txt')).toContainText('You'); // Mo owns it now: You, as the Drive board writes it.
 
       // On a phone in the dark, the folder page fits, with where it came from.
       const phone = await as(mo.person, { phone: 'android', theme: 'dark', ...PHONE });

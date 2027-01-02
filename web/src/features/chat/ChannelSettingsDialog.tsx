@@ -7,10 +7,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
-import { Badge } from '@/shared/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
+} from '@teamup/ui/dialog';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Badge } from '@teamup/ui/badge';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
@@ -19,7 +20,7 @@ import { NoMatch, useBrowseSearch } from '@/shared/components/search/listKeys';
 import { personFacts } from '@/shared/utils/peopleSearch';
 import { channelsApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { ImageGallery } from '@/features/files/ImageGallery';
 import { formatRelativeTime } from '@/shared/utils/cn';
@@ -121,7 +122,7 @@ export function ChannelSettingsDialog({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
                   aria-label="Rename the channel"
                   title="Rename the channel"
                   onClick={() => {
@@ -129,7 +130,7 @@ export function ChannelSettingsDialog({
                     setRenaming(true);
                   }}
                 >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                  <Pencil className="size-4" aria-hidden="true" />
                 </Button>
               )}
             </div>
@@ -154,13 +155,13 @@ export function ChannelSettingsDialog({
             <TabsContent value="members" className="space-y-3">
               {managesMembers && (
                 <Button size="sm" variant="outline" className="w-full" onClick={() => setAdding(true)}>
-                  <UserPlus className="mr-2 h-4 w-4" />
+                  <UserPlus className="mr-2 size-4" />
                   Add members
                 </Button>
               )}
-              {membersLoading && <p className="text-sm text-muted-foreground">Loading members…</p>}
+              {membersLoading && <SkeletonRows rows={3} label="Loading members" className="px-0" />}
               {!membersLoading && members.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nobody is in this channel yet.</p>
+                <p className="text-small text-muted-foreground">Nobody is in this channel yet.</p>
               )}
               {memberSearch.box('Search members')}
               {memberSearch.none && <NoMatch query={memberSearch.query} />}
@@ -169,20 +170,21 @@ export function ChannelSettingsDialog({
                   <li key={m.userId} className="flex items-center gap-3 rounded-md p-2 hover:bg-accent">
                     <PersonAvatar userId={m.userId} name={m.name} src={m.avatarUrl} fallbackClassName="bg-primary/10 font-medium text-primary" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{m.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{m.email}</p>
+                      <p className="truncate text-small font-medium">{m.name}</p>
+                      <p className="truncate text-caption text-muted-foreground">{m.email}</p>
                     </div>
                     {m.role !== 'member' && <Badge variant="secondary">{m.role}</Badge>}
                     {/* Anybody may leave a channel; only those who manage it remove others.
                         A finger's worth of target, not the width of one character. */}
                     {(m.userId === user?.id ? channel?.type !== 'dm' : managesMembers) && (
-                      <button
+                      <IconButton
+                        label={`Remove ${m.name}`}
+                        size="sm"
                         onClick={() => remove(m.userId)}
-                        aria-label={`Remove ${m.name}`}
-                        className="-my-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="-my-1 text-muted-foreground hover:bg-background hover:text-foreground"
                       >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                        <X />
+                      </IconButton>
                     )}
                   </li>
                 ))}
@@ -190,9 +192,9 @@ export function ChannelSettingsDialog({
             </TabsContent>
 
             <TabsContent value="media" className="space-y-2">
-              {mediaLoading && <p className="text-sm text-muted-foreground">Loading files…</p>}
+              {mediaLoading && <SkeletonRows rows={3} label="Loading files" className="px-0" />}
               {!mediaLoading && media.length === 0 && (
-                <p className="text-sm text-muted-foreground">Nothing has been shared here yet.</p>
+                <p className="text-small text-muted-foreground">Nothing has been shared here yet.</p>
               )}
               {/* The channel's pictures, stepped through in one viewer as listed. */}
               <ImageGallery>
@@ -203,7 +205,7 @@ export function ChannelSettingsDialog({
                         attachment={a}
                         from={{ name: a.userName ?? uploader(a.uploadedBy), at: a.createdAt, mine: a.uploadedBy === user?.id }}
                       />
-                      <span className="shrink-0 text-xs text-muted-foreground">
+                      <span className="shrink-0 text-caption text-muted-foreground">
                         {a.createdAt ? formatRelativeTime(a.createdAt) : null}
                       </span>
                     </li>

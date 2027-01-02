@@ -8,8 +8,19 @@
     <!-- viewport-fit=cover lets the app reach the phone's edges, and the layout
          keeps clear of the notch and the home bar with the safe-area insets. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="TeamUp - chat, calls, meetings and tasks for your team" />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta name="description" content="TeamUp - chat, mail, meetings, tasks and files for your team" />
+    <!-- Pine, the main colour; src/shared/branding.ts changes it to an organization's own. -->
+    <meta name="theme-color" content="#0b7665" />
+    <!-- What a link to TeamUp shows when pasted in a chat or an email. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TeamUp" />
+    <meta property="og:title" content="TeamUp" />
+    <meta property="og:description" content="Chat, mail, meetings, tasks and files for your team." />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="TeamUp: chat, mail, meetings, tasks and files for your team" />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- Added to an iPhone's home screen, it opens as an app of its own. -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,6 +37,10 @@
         } catch (e) {}
         var systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.classList.toggle('dark', saved === 'dark' || (saved !== 'light' && systemDark));
+        // Compact, if the last person here chose it, as applyDensity in src/shared/density.ts puts it.
+        try {
+          if (localStorage.getItem('density') === 'compact') document.documentElement.dataset.density = 'compact';
+        } catch (e) {}
         // The organization's colour, as setTokens in src/shared/branding.ts puts it.
         try {
           var brand = JSON.parse(localStorage.getItem('branding-tokens') || 'null');
@@ -34,6 +49,8 @@
             style.setProperty('--primary', brand.primary);
             style.setProperty('--ring', brand.primary);
             style.setProperty('--primary-foreground', brand.primaryForeground);
+            if (brand.primaryHue) style.setProperty('--primary-h', brand.primaryHue);
+            if (brand.primarySaturation) style.setProperty('--primary-s', brand.primarySaturation);
           }
         } catch (e) {}
       })();
@@ -53,12 +70,12 @@
         justify-content: center;
         gap: 24px;
         background: hsl(var(--background, 0 0% 100%));
-        color: hsl(var(--foreground, 222.2 84% 4.9%));
-        font-family: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+        color: hsl(var(--foreground, 223 14% 10%));
+        font-family: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
       }
       html.dark .boot {
-        background: hsl(var(--background, 222.2 84% 4.9%));
-        color: hsl(var(--foreground, 210 40% 98%));
+        background: hsl(var(--background, 220 15% 8%));
+        color: hsl(var(--foreground, 216 12% 92%));
       }
       .boot-mark {
         display: flex;
@@ -71,7 +88,7 @@
       .boot-mark svg {
         width: 40px;
         height: 40px;
-        color: hsl(var(--primary, 239 84% 67%));
+        color: hsl(var(--primary, 170 83% 25%));
       }
       .boot-bar {
         position: relative;
@@ -79,14 +96,14 @@
         height: 4px;
         overflow: hidden;
         border-radius: 9999px;
-        background: hsl(var(--primary, 239 84% 67%) / 0.15);
+        background: hsl(var(--primary, 170 83% 25%) / 0.15);
       }
       .boot-bar span {
         position: absolute;
         inset: 0 auto 0 0;
         width: 40%;
         border-radius: 9999px;
-        background: hsl(var(--primary, 239 84% 67%));
+        background: hsl(var(--primary, 170 83% 25%));
         animation: boot-bar 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       }
       @keyframes boot-bar {

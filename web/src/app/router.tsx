@@ -8,7 +8,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { ConfirmEmailPage } from '@/features/auth/ConfirmEmailPage';
 import { WizardPage } from '@/features/wizard/WizardPage';
 import { ChatPage } from '@/features/chat/ChatPage';
-import { CallsPage } from '@/features/calls/CallsPage';
+import { ActivityPage } from '@/features/notifications/ActivityPage';
 import { SearchPage } from '@/features/search/SearchPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
 import { ReportsPage } from '@/features/tasks/ReportsPage';
@@ -17,12 +17,11 @@ import { AdminPage } from '@/features/admin/AdminPage';
 import { ProjectsPage } from '@/features/admin/ProjectsPage';
 import { CallViewPage } from '@/features/calls/CallViewPage';
 import { MinutesPage } from '@/features/calls/MinutesPage';
-import { MeetingNotesPage } from '@/features/calls/MeetingNotesPage';
 import { GuestJoinPage } from '@/features/calls/GuestJoinPage';
 import { FieldWorkPage } from '@/features/calls/standing/FieldWorkPage';
 import { AttendancePage } from '@/features/calls/standing/AttendancePage';
 import { StandingPreJoinPage } from '@/features/calls/standing/StandingPreJoinPage';
-import { CalendarPage } from '@/features/calendar/CalendarPage';
+import { meetingsRoutes } from '@/features/meetings/routes';
 import { LeavePage } from '@/features/leave/LeavePage';
 import { LeaveRequestsPage } from '@/features/leave/LeaveRequestsPage';
 import { StatusPage } from '@/features/status/StatusPage';
@@ -141,17 +140,18 @@ export const router = createBrowserRouter([
     hydrateFallbackElement: <LoadingScreen />,
     children: [
       { index: true, element: <Navigate to="/chat" replace /> },
+      { path: 'activity', element: <ActivityPage /> },
+      // The notifications were a dropdown under the bell; a guessed address for them finds the page.
+      { path: 'notifications', element: <MovedTo path="/activity" /> },
       { path: 'chat', element: <ChatPage /> },
       { path: 'chat/:channelId', element: <ChatPage /> },
       { path: 'search', element: <SearchPage /> },
-      { path: 'calls', element: <CallsPage /> },
+      ...meetingsRoutes,
       { path: 'calls/:roomName', element: <CallViewPage /> },
       { path: 'calls/:callId/minutes', element: <MinutesPage /> },
-      { path: 'meeting-notes', element: <MeetingNotesPage /> },
       { path: 'calls/standing/:id/attendance', element: <AttendancePage /> },
       { path: 'calls/standing/:id/join', element: <StandingPreJoinPage /> },
       { path: 'field-work', element: <FieldWorkPage /> },
-      { path: 'calendar', element: <CalendarPage /> },
       { path: 'leave', element: <LeavePage /> },
       { path: 'leave/requests', element: <LeaveRequestsPage /> },
       { path: 'tasks', element: <TasksPage /> },

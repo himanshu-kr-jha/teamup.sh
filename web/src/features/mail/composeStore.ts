@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { waitOrUndo } from './undoSend';
 import { create } from 'zustand';
 import { ATTACH_LIMIT_BYTES, adoptAttachments, autosaveDue, isBlank, type Recipient, type TooBig } from './compose';
 import { asAddresses, composeApi, type DraftBody, type DraftDoc, type DriveLink, type SendAnswer } from './composeApi';
@@ -87,6 +88,8 @@ export interface ComposeWin {
   error: string;
   minimized: boolean;
   expanded: boolean;
+  /** Sent, and waiting the few seconds in which Undo brings it back: the window is out of sight meanwhile. */
+  holding?: boolean;
 }
 
 export interface SentNote {
@@ -314,6 +317,13 @@ export async function sendMessage(key: string): Promise<SendAnswer | null> {
     useCompose.getState().patch(key, { sending: false });
     return null;
   }
+  // The few seconds in which Undo brings it back (MailCompose board).
+  useCompose.getState().patch(key, { holding: true });
+  const go = await waitOrUndo(key);
+  if (!go) {
+    useCompose.getState().patch(key, { holding: false, sending: false });
+    return null;
+  }
   try {
     const answer = await composeApi.send(w.box, w.draftId);
     useCompose.getState().close(key);
@@ -325,6 +335,7 @@ export async function sendMessage(key: string): Promise<SendAnswer | null> {
   } catch (err) {
     useCompose.getState().patch(key, {
       sending: false,
+      holding: false,
       error: mailError(err, 'Could not send the message.'),
     });
     return null;

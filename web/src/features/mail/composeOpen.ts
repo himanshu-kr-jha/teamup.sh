@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { tidyStart } from './compose';
 import { composeApi, peopleAsRecipients, recipientsOf } from './composeApi';
 import { useCompose } from './composeStore';

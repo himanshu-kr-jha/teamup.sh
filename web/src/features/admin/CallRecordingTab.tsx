@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Video } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { callsApi, type RecordingSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useRecordingSettings } from '@/features/calls/Recording';
 
 /** How long recordings are kept, as an administrator chooses it; 'forever' keeps them until somebody deletes them. */

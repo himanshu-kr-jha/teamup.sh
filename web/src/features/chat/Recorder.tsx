@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Check, LoaderCircle, RotateCcw, Trash, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { cn } from '@/shared/utils/cn';
 import { VideoNotePlayer } from '@/features/files/VideoNotePlayer';
 
@@ -226,7 +226,7 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (file: File) => vo
         <Trash className="h-4 w-4" />
       </Button>
       <span className="flex shrink-0 items-center gap-1.5">
-        <span className={cn('h-2 w-2 rounded-full bg-red-500', recording && 'animate-pulse')} aria-hidden="true" />
+        <span className={cn('size-2 rounded-full bg-destructive', recording && 'animate-pulse')} aria-hidden="true" />
         <span className="text-sm font-medium tabular-nums" aria-live="off" data-testid="recording-time">
           {clock(seconds)}
         </span>
@@ -400,7 +400,7 @@ export function VideoNoteDialog({ open, onDone, onClose }: { open: boolean; onDo
           {recording && (
             <>
               <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium tabular-nums text-white backdrop-blur-sm">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
+                <span className="size-2 animate-pulse rounded-full bg-destructive" aria-hidden="true" />
                 {clock(seconds)} / {clock(MAX_VIDEO_SECONDS)}
               </span>
               <span className="absolute inset-x-0 bottom-0 h-1 bg-black/30" aria-hidden="true">
@@ -447,21 +447,24 @@ export function VideoNoteDialog({ open, onDone, onClose }: { open: boolean; onDo
                 </Button>
               )}
             </span>
-            <button
+            <Button
               type="button"
-              onClick={recording ? finish : record}
+              variant="outline"
+              // Recording runs until it is stopped: the button is not busy meanwhile,
+              // it is the way to stop.
+              onClick={() => void (recording ? finish() : record())}
               disabled={!recording && (!cameraReady || !!problem)}
               aria-label={recording ? 'Stop' : 'Record'}
               title={recording ? 'Stop recording' : 'Start recording'}
-              className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-primary/40 bg-background transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className="size-16 rounded-full border-4 border-primary/40 p-0 shadow-none hover:border-primary hover:bg-background"
             >
               <span
                 className={cn(
-                  'bg-red-500 transition-all duration-200',
-                  recording ? 'h-6 w-6 rounded-md' : 'h-11 w-11 rounded-full'
+                  'bg-destructive transition-all duration-200',
+                  recording ? 'size-6 rounded-md' : 'size-11 rounded-full'
                 )}
               />
-            </button>
+            </Button>
             <span className="text-right text-xs text-muted-foreground">{recording ? 'Tap to stop' : ''}</span>
           </div>
         )}

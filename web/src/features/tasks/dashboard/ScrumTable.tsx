@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -22,10 +23,10 @@ import {
 } from '@dnd-kit/sortable';
 import { Ban, Check, GripVertical } from 'lucide-react';
 import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
-import { Badge } from '@/shared/components/ui/badge';
+import { Badge } from '@teamup/ui/badge';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
-import { hiddenSides } from '@/shared/utils/hiddenSides';
+import { hiddenSides } from '@teamup/ui/hidden-sides';
 import { DANGER_TEXT, taskDateLabel } from '../dueDate';
 import { blockedOnWords } from '../BlockedOnDialog';
 import { cellStatus, moved, taskColumnCount, withHiddenKept, type ScrumCell, type ScrumTableRow } from './scrumTableModel';
@@ -221,20 +222,20 @@ function Handle({
   className?: string;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       ref={sortable.setActivatorNodeRef}
       {...sortable.attributes}
       {...sortable.listeners}
       aria-label={label}
       className={cn(
-        'flex touch-none items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'h-auto touch-none rounded p-0 text-muted-foreground hover:text-foreground focus-visible:ring-offset-0 active:translate-y-0',
         sortable.isDragging ? 'cursor-grabbing' : 'cursor-grab',
         className
       )}
     >
       <GripVertical className="h-4 w-4" aria-hidden />
-    </button>
+    </Button>
   );
 }
 
@@ -294,7 +295,7 @@ function PersonRow({
             userId={row.userId}
             name={row.name}
             className="hidden h-7 w-7 shrink-0 sm:flex"
-            fallbackClassName="text-[10px]"
+            fallbackClassName="text-tiny"
             decorative
           />
           <div className="min-w-0 flex-1">
@@ -443,7 +444,7 @@ function DoneCell({ done }: { done: ScrumCell[] }) {
           <ul className="space-y-1">
             {shown.map((c) => (
               <li key={c.id} className="flex items-start gap-1.5">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
                 <Link
                   to={`/tasks/${c.id}`}
                   title={c.title}
@@ -455,14 +456,15 @@ function DoneCell({ done }: { done: ScrumCell[] }) {
             ))}
           </ul>
           {done.length > DONE_SHOWN && (
-            <button
-              type="button"
-              className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+            <Button
+              variant="link"
+              size="sm"
+              className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               aria-expanded={all}
               onClick={() => setAll((v) => !v)}
             >
               {all ? 'Show fewer' : `Show ${done.length - DONE_SHOWN} more`}
-            </button>
+            </Button>
           )}
         </>
       )}
@@ -501,14 +503,15 @@ function BlockedCell({ blocked }: { blocked: ScrumCell[] }) {
             ))}
           </ul>
           {blocked.length > DONE_SHOWN && (
-            <button
-              type="button"
-              className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+            <Button
+              variant="link"
+              size="sm"
+              className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               aria-expanded={all}
               onClick={() => setAll((v) => !v)}
             >
               {all ? 'Show fewer' : `Show ${blocked.length - DONE_SHOWN} more`}
-            </button>
+            </Button>
           )}
         </>
       )}

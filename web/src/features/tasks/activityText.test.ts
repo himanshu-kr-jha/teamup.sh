@@ -37,8 +37,8 @@ describe('a line of task history', () => {
   it('words statuses and dates the way the page does', () => {
     expect(activityLine({ field: 'status', oldValue: 'todo', newValue: 'in_review' }, names)).toEqual({
       verb: 'changed status',
-      from: 'To Do',
-      to: 'In Review',
+      from: 'To do',
+      to: 'In review',
     });
     expect(activityLine({ field: 'dueDate', newValue: '2026-11-13T18:29:59Z' }, names).verb).toBe('changed the due date');
     expect(activityLine({ field: 'dueDate', oldValue: '2026-11-13T18:29:59Z', newValue: '' }, names).verb).toBe('removed the due date');

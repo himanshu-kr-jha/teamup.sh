@@ -4,10 +4,11 @@ import { X } from 'lucide-react';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
-import { Input } from '@/shared/components/ui/input';
+import { Input } from '@teamup/ui/input';
 import { feedsApi } from './api';
 import { emptyFilters, filterSummary, isFiltered, listText, parseList } from './filters';
 import type { DestinationChoices, DestinationType, Feed, FeedDestination, FeedFilters } from './types';
+import { IconButton } from '@teamup/ui/button';
 
 /** "#devteam", "Asha", "Team Platform", or "a private channel" for one the asker is not in. */
 export function destinationLabel(d: { type: DestinationType; name: string; hidden?: boolean }) {
@@ -121,14 +122,15 @@ export function ChosenList({ chosen, onRemove, fixed }: { chosen: Chosen[]; onRe
           {d.id === fixed ? (
             <span className="pr-1.5 text-xs text-muted-foreground">this channel</span>
           ) : (
-            <button
+            <IconButton
               type="button"
-              className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={`Remove ${destinationLabel(d)}`}
+              size="sm"
+              className="size-6 rounded-full text-muted-foreground hover:bg-muted [&_svg]:size-3.5"
+              label={`Remove ${destinationLabel(d)}`}
               onClick={() => onRemove(d)}
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           )}
         </li>
       ))}

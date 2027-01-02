@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Hash, ImagePlus, LoaderCircle, MessageSquare, RotateCcw, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Check, Hash, ImagePlus, MessageSquare, RotateCcw, Trash } from 'lucide-react';
+import { SaveBar } from '@teamup/ui/save-bar';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { Button, buttonVariants } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { BRAND_PRESETS, DEFAULT_BRAND_HEX, isHexColor, textOn, tokensFor } from '@/shared/branding';
 import { cn } from '@/shared/utils/cn';
 import { BRANDING_QUERY_KEY, useBranding } from '@/features/branding/useBranding';
 import { CallBackgroundsCard } from './CallBackgroundsCard';
-import { OrganizationCard } from './OrganizationCard';
+import { OrganizationCard, useOrganizationName } from './OrganizationCard';
 import { CallPicturesCard } from './CallPicturesCard';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
@@ -31,6 +33,8 @@ export function AppearanceTab() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const branding = useBranding();
+  // The name is saved from the same bar as the colour and logo: one way to save in this section.
+  const org = useOrganizationName();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [color, setColor] = useState('');
@@ -78,7 +82,7 @@ export function AppearanceTab() {
   });
 
   if (!branding) {
-    return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+    return <SkeletonRows rows={3} avatar={false} label="Loading the appearance" className="px-0" />;
   }
 
   const shownLogo = logo === undefined ? branding.logoUrl : logo ?? '';
@@ -110,11 +114,26 @@ export function AppearanceTab() {
     setSaving(true);
     setProblem('');
     try {
-      const res = await orgApi.saveBranding({ color, ...(logo === undefined ? {} : { logo: logo ?? '' }) });
-      queryClient.setQueryData(BRANDING_QUERY_KEY, res.data);
-      toast.success('Appearance saved. Everybody sees it the next time they look.');
-    } catch (err) {
-      setProblem(apiErrorMessage(err, 'Could not save the appearance.'));
+      if (org.dirty) {
+        try {
+          await org.save();
+        } catch {
+          // The card says what went wrong with the name; the colour and logo wait with it.
+          return;
+        }
+      }
+      if (dirty) {
+        try {
+          const res = await orgApi.saveBranding({ color, ...(logo === undefined ? {} : { logo: logo ?? '' }) });
+          queryClient.setQueryData(BRANDING_QUERY_KEY, res.data);
+        } catch (err) {
+          setProblem(apiErrorMessage(err, 'Could not save the appearance.'));
+          return;
+        }
+      }
+      toast.success(
+        dirty ? 'Appearance saved. Everybody sees it the next time they look.' : 'Organization renamed.'
+      );
     } finally {
       setSaving(false);
     }
@@ -127,10 +146,10 @@ export function AppearanceTab() {
 
   return (
     <div className="space-y-6">
-      <OrganizationCard />
+      <OrganizationCard org={org} />
       <Card>
         <CardHeader>
-          <CardTitle>Appearance</CardTitle>
+          <CardTitle>Colour and logo</CardTitle>
           <p className="text-sm text-muted-foreground">
             Your organization's colour and logo, for everybody, on every page including sign-in.
           </p>
@@ -193,7 +212,7 @@ export function AppearanceTab() {
                   />
                 </div>
                 {hexText !== '' && !isHexColor(hexText) && (
-                  <p className="text-xs text-destructive">A colour looks like #4f46e5.</p>
+                  <p className="text-xs text-destructive">A colour looks like #0b7665.</p>
                 )}
               </fieldset>
 
@@ -245,10 +264,6 @@ export function AppearanceTab() {
               )}
 
               <div className="flex flex-wrap gap-2">
-                <Button onClick={save} disabled={!dirty || saving || (hexText !== '' && !isHexColor(hexText))}>
-                  {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-                  Save
-                </Button>
                 <Button
                   variant="outline"
                   disabled={isDefault}
@@ -257,20 +272,9 @@ export function AppearanceTab() {
                     setLogo(branding.logoUrl ? null : undefined);
                   }}
                 >
-                  <RotateCcw className="mr-2 h-4 w-4" />
+                  <RotateCcw aria-hidden="true" />
                   Back to TeamUp's look
                 </Button>
-                {dirty && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      pick(branding.color);
-                      setLogo(undefined);
-                    }}
-                  >
-                    Undo changes
-                  </Button>
-                )}
               </div>
             </div>
 
@@ -297,15 +301,37 @@ export function AppearanceTab() {
                     <span className="flex-1">general</span>
                     <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">2</span>
                   </div>
-                  <Button size="sm" className="w-full" tabIndex={-1}>
+                  {/* A picture of a button, not one: nothing here is meant to be pressed. */}
+                  <span
+                    aria-hidden="true"
+                    data-testid="preview-send"
+                    className={cn(buttonVariants({ size: 'sm' }), 'pointer-events-none w-full')}
+                  >
                     Send
-                  </Button>
+                  </span>
                 </div>
               </div>
             </div>
           </div>
         </CardContent>
       </Card>
+      {/* Here, at the foot of the whole section, it stays in sight while anything above it changes. */}
+      <SaveBar
+        dirty={org.dirty || dirty}
+        changed={[
+          ...(org.dirty ? ['Name'] : []),
+          ...(color !== branding.color ? ['Colour'] : []),
+          ...(logo !== undefined ? ['Logo'] : []),
+        ]}
+        blockedReason={org.blockedReason ?? (hexText !== '' && !isHexColor(hexText) ? 'A colour looks like #0b7665.' : undefined)}
+        saving={saving}
+        onSave={save}
+        onDiscard={() => {
+          org.discard();
+          pick(branding.color);
+          setLogo(undefined);
+        }}
+      />
       <CallPicturesCard />
       <CallBackgroundsCard />
     </div>

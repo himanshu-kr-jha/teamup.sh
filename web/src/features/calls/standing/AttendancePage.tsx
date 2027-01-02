@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, Download, RotateCcwClock, Video } from 'lucide-react';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Badge } from '@teamup/ui/badge';
+import { Banner } from '@teamup/ui/banner';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { SearchSelect, useTeamOptions } from '@/shared/components/SearchSelect';
 import { fieldWorkApi, standingApi } from '@/shared/api/client';
-import { Switch } from '@/shared/components/ui/switch';
+import { Switch } from '@teamup/ui/switch';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import {
@@ -35,6 +36,7 @@ import {
   type AttendanceDay,
   type AttendancePerson,
   type AttendanceStatus,
+  takesAttendance,
 } from './standing';
 
 const ALL_TEAMS = 'all';
@@ -112,9 +114,9 @@ export function AttendancePage() {
       <div className="mx-auto max-w-4xl space-y-4 p-3 md:p-6">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-            <Link to="/calls">
+            <Link to="/meetings/standups">
               <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
-              Calls
+              Meetings
             </Link>
           </Button>
           <h1 className="break-anywhere text-xl font-bold">{meeting?.name ?? 'Attendance'}</h1>
@@ -130,6 +132,12 @@ export function AttendancePage() {
             )}
           </p>
         </div>
+
+        {meeting && !takesAttendance(meeting) && (
+          <Banner tone="neutral" title="This stand-up does not take attendance now">
+            Days from when it did are kept and shown here. Turn Take attendance back on in the stand-up to count from today.
+          </Banner>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div className="grid grid-cols-2 gap-2">

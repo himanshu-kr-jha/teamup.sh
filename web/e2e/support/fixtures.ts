@@ -68,6 +68,11 @@ const EXPECTED_NOISE = [
   /Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set/,
   // Opening the calendar of somebody you do not manage is refused on purpose (decision 64).
   /status of 403 .*\/api\/calendar\?/,
+  // Chrome's own words when the machine's sound output fails under the shared audio
+  // context that plays a new message's sound (src/shared/sounds.ts). A runner has no
+  // speakers, and under load its audio renderer gives up now and then; the app plays
+  // sound as best effort and says everything some other way too.
+  /The AudioContext encountered an error from the audio device or the WebAudio renderer/,
   // Test 39 makes the send fail with a 500 on purpose.
   /status of 500 .*\/api\/channels\/[^/]+\/messages/,
   // LiveKit's client logs this at error level whenever somebody hangs up while data is in flight.
@@ -345,8 +350,8 @@ export function tabNames(page: Page) {
 export async function tileCounts(page: Page): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const tiles: [string, string][] = [
-    ['pending', 'To Do'],
-    ['ongoing', 'In Progress'],
+    ['pending', 'To do'],
+    ['ongoing', 'In progress'],
     ['blocked', 'Blocked'],
     ['overdue', 'Overdue'],
     ['completed', 'Done'],

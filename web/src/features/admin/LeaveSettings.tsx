@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArchiveArrowUp, Download, Pencil, Plus } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { leaveApi, localToday, type LeaveBalance, type LeaveType } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { DANGER_TEXT } from '@/features/tasks/dueDate';
 import { EmptyState, ErrorState, LoadingState } from '@/features/tasks/dashboard/parts';
@@ -208,19 +208,21 @@ export function WorkingDays() {
           {WEEKDAYS.map((d) => {
             const on = days.includes(d.iso);
             return (
-              <button
+              <Button
                 key={d.iso}
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-pressed={on}
                 aria-label={d.long}
                 onClick={() => setDays(on ? days.filter((x) => x !== d.iso) : [...days, d.iso].sort())}
                 className={cn(
-                  'min-w-10 rounded px-1.5 py-1.5 text-sm font-medium transition-colors',
-                  on ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  'h-auto min-w-10 rounded px-1.5 py-1.5',
+                  on ? 'bg-background shadow-raised hover:bg-background' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 {d.short}
-              </button>
+              </Button>
             );
           })}
         </div>

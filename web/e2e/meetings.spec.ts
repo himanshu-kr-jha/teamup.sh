@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { PEOPLE, readState } from './support/people';
 import { createTaskInUi, expect, openTasks, settled, test } from './support/fixtures';
+import { activityList, openActivity } from './support/frame';
 import {
   EXTRA,
   apiAs,
@@ -20,6 +21,9 @@ import {
   resetOscillators,
   spyOnAudio,
   waitForLog,
+  createOnCalendar,
+  openCallRow,
+  eventMenu,
 } from './support/meetings';
 
 // Real server with the frontend embedded, real Postgres, Redis, MinIO, a real
@@ -184,7 +188,7 @@ interface Rect {
 /** Where every tile in the call is on the page. */
 async function tileRects(page: Page): Promise<Rect[]> {
   return page.evaluate(() =>
-    Array.from(document.querySelectorAll('div.group.relative.overflow-hidden.rounded-lg')).map((el) => {
+    Array.from(document.querySelectorAll('[data-testid="participant-tile"]')).map((el) => {
       const r = el.getBoundingClientRect();
       return { x: r.x, y: r.y, w: r.width, h: r.height };
     })
@@ -267,11 +271,12 @@ test.describe('3. tile layout', () => {
     expect(seen[3].columns).toBeLessThanOrEqual(3);
     expect(seen[9]).toEqual({ columns: 3, rows: 3 });
 
-    // The same nine on a phone: nothing scrolls sideways, and all nine are still tiles.
+    // The same nine on a phone: nothing scrolls sideways; six others a page, as PhoneCallGrid
+    // draws it, and you small in the corner over them.
     await olivia.page.setViewportSize({ width: 375, height: 812 });
     await olivia.page.waitForTimeout(800);
     const tiles = await tileRects(olivia.page);
-    expect(tiles).toHaveLength(9);
+    expect(tiles).toHaveLength(7);
     const scrollW = await olivia.page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollW, 'no sideways scroll on a phone').toBeLessThanOrEqual(375);
     for (const t of tiles) expect(t.x + t.w).toBeLessThanOrEqual(376);
@@ -505,7 +510,7 @@ test.describe('6. calendar', () => {
     await expect(alice.page.getByRole('heading', { level: 2 }).first()).toBeVisible();
 
     // Focus time, through the dialog.
-    await alice.page.getByRole('button', { name: 'Block time' }).click();
+    await createOnCalendar(alice.page, 'Block time');
     let dialog = alice.page.getByRole('dialog');
     await dialog.getByLabel('Name (optional)').fill('Writing the spec');
     await fillTimes(alice.page, ['From', 'To'], at(1, 9), at(1, 11));
@@ -513,7 +518,7 @@ test.describe('6. calendar', () => {
     await expect(eventButton(alice.page, 'Writing the spec')).toBeVisible();
 
     // Open for meetings.
-    await alice.page.getByRole('button', { name: 'Block time' }).click();
+    await createOnCalendar(alice.page, 'Block time');
     dialog = alice.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /Open for meetings/ }).click();
     await fillTimes(alice.page, ['From', 'To'], at(1, 13), at(1, 17));
@@ -589,7 +594,7 @@ test.describe('6. calendar', () => {
     await aliceApi.post('/calendar/blocks', { kind: 'focus', title: 'Deep work', startsAt: iso(at(4, 10)), endsAt: iso(at(4, 12)) });
     const mia = await as('mia');
     await mia.page.goto(calendarUrl(at(4, 0)));
-    await mia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await createOnCalendar(mia.page, 'Create meeting');
     const dialog = mia.page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('Check in');
     await fillMeetingTime(mia.page, at(4, 10, 30), '1 hour');
@@ -653,13 +658,13 @@ test.describe('6. calendar', () => {
     expect((await notificationsOf(patApi, 'meeting.moved')).length).toBe(1);
     expect((await notificationsOf(ownerApi, 'meeting.moved')).length, 'the organizer is not told about their own change').toBe(0);
     // A bell notification, in words.
-    await alice.page.getByRole('button', { name: /Notifications/ }).click();
-    await expect(alice.page.getByRole('menu').getByText('Offsite planning moved').first()).toBeVisible();
-    await alice.page.keyboard.press('Escape');
+    await openActivity(alice.page);
+    await expect(activityList(alice.page).getByText('Offsite planning moved').first()).toBeVisible();
+    await alice.page.goBack();
 
     // Cancel.
     await eventButton(olivia.page, 'Offsite planning').click();
-    await olivia.page.getByRole('button', { name: 'Cancel meeting' }).click();
+    await eventMenu(olivia.page, 'Cancel meeting');
     await olivia.page.getByRole('dialog').getByRole('button', { name: 'Cancel meeting' }).last().click();
     await expect(eventButton(olivia.page, 'Offsite planning')).toHaveCount(0);
     await expect(eventButton(alice.page, 'Offsite planning')).toHaveCount(0, { timeout: 15_000 });
@@ -731,8 +736,8 @@ function timeOfDay(offsetMinutes: number): string {
 }
 
 async function createStandingInUi(page: Page, name: string, time: string, length = '30') {
-  await page.goto('/calls');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.goto('/meetings/standups');
+  await page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill(name);
   await dialog.getByLabel('Time', { exact: true }).fill(time);
@@ -752,7 +757,7 @@ const attendanceRow = (page: Page, name: string) => page.getByRole('table').firs
 const minutesLate = (page: Page, name: string) => attendanceRow(page, name).getByRole('cell').nth(5);
 
 async function joinStandingByCard(page: Page, name: string) {
-  await page.goto('/calls');
+  await page.goto('/meetings/standups');
   await page.getByRole('button', { name: `Join ${name}` }).click();
   await passPrejoin(page);
   await expect(page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
@@ -785,10 +790,10 @@ test.describe('7. the standing meeting', () => {
     await expect(olivia.page.getByRole('button', { name: `Edit ${MORNING}` })).toBeVisible();
 
     const alice = await as('alice');
-    await alice.page.goto('/calls');
+    await alice.page.goto('/meetings/standups');
     await expect(alice.page.getByRole('heading', { name: MORNING })).toBeVisible();
     await expect(alice.page.getByRole('heading', { name: EVENING })).toBeVisible();
-    await expect(alice.page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(alice.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' })).toHaveCount(0);
     await expect(alice.page.getByRole('button', { name: /^(Edit|Archive) / })).toHaveCount(0);
 
     const owner = await apiAs('owner');
@@ -914,7 +919,7 @@ test.describe('7. the standing meeting', () => {
       expect(await api.status('get', `/standing-meetings/${id}/attendance/export?format=csv`), `${who} downloading it`).toBe(403);
       await api.dispose();
       const session = await as(who);
-      await session.page.goto('/calls');
+      await session.page.goto('/meetings/standups');
       await expect(session.page.getByRole('heading', { name: MORNING, exact: true }).first()).toBeVisible();
       await expect(session.page.getByRole('link', { name: `Attendance for ${MORNING}` })).toHaveCount(0);
       await session.page.goto(`/calls/standing/${id}/attendance`);
@@ -947,7 +952,7 @@ test.describe('7. the standing meeting', () => {
     await expect(olivia.page.getByRole('dialog').getByText('No attendance data for this call.')).toBeVisible();
     await olivia.page.keyboard.press('Escape');
 
-    await olivia.page.goto('/calls');
+    await olivia.page.goto('/meetings/standups');
     await olivia.page.getByRole('button', { name: `Archive ${SILENT}` }).click();
     await olivia.page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(olivia.page.getByRole('heading', { name: SILENT })).toHaveCount(0);
@@ -1004,9 +1009,9 @@ test.describe('8. tasks you were added to', () => {
     const added = ann.page.getByRole('heading', { name: /Added to/ });
     await expect(added).toBeVisible();
     await expect(ann.page.getByRole('link', { name: PLAN })).toBeVisible();
-    await ann.page.getByRole('button', { name: /Notifications/ }).click();
-    await expect(ann.page.getByRole('menu').getByText(`You were added to ${PLAN}`).first()).toBeVisible();
-    await ann.page.keyboard.press('Escape');
+    await openActivity(ann.page);
+    await expect(activityList(ann.page).getByText(`You were added to ${PLAN}`).first()).toBeVisible();
+    await ann.page.goBack();
     const annApi = await apiAs('ann');
     const dash = await annApi.get('/tasks/dashboard');
     expect(dash.people[0].counts.addedTo).toBe(1);
@@ -1148,7 +1153,8 @@ test.describe('10. defects found by this suite, kept fixed', () => {
     const state = await olivia.page.evaluate(() => ({ toast: !!Array.from(document.querySelectorAll('li, div')).find((e) => e.textContent === 'Pat Platform joined the call') }));
     expect(state.toast, 'the toast is still showing when the prompt appears').toBe(true);
     expect(await reachable(admit), 'Admit is not covered by the join toast').toBe(true);
-    for (const name of ['Leave the call', 'Minimise the call', 'Show the call log', 'Turn your microphone on', 'Turn your camera on']) {
+    // On a phone the call log is under More (PhoneCall board).
+    for (const name of ['Leave the call', 'Minimise the call', 'More call controls', 'Turn your microphone on', 'Turn your camera on']) {
       expect(await reachable(olivia.page.getByRole('button', { name })), `${name} is not covered by the join toast`).toBe(true);
     }
     await api.dispose();
@@ -1175,13 +1181,16 @@ test.describe('10. defects found by this suite, kept fixed', () => {
     await createCall(api, 'Something to copy', []);
     const olivia = await as('owner', { width: 375, height: 812 });
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: /^Copy the link to/ }).first().click();
+    // The link is copied from the call, which a phone opens over the list.
+    const opened = await openCallRow(olivia.page, 'Something to copy');
+    await opened.getByRole('button', { name: /^Copy the link to/ }).first().click();
     const toast = olivia.page.getByText(/^(Link copied|Could not copy)/).first();
     await expect(toast).toBeVisible();
     // Where it stops, not where it is part way up from below.
     await settled(olivia.page);
     const box = (await toast.boundingBox())!;
-    const nav = (await olivia.page.getByRole('navigation').last().boundingBox())!;
+    // The call is open in a sheet, which hides the page from the accessibility tree, so the bar is found by its label.
+    const nav = (await olivia.page.locator('nav[aria-label="Sections"]').boundingBox())!;
     expect(box.y + box.height, 'clear of the bottom navigation').toBeLessThanOrEqual(nav.y);
     await api.dispose();
   });

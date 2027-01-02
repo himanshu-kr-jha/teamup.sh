@@ -3,8 +3,12 @@ import indexHtml from '../../index.html?raw';
 import { BRANDING_STORAGE_KEY, hexToHslTokens, setTokens, textOn, tokensFor } from './branding';
 
 describe('brand colours', () => {
-  it("turns TeamUp's own indigo into the tokens globals.css already has", () => {
-    expect(hexToHslTokens('#6366f1')).toBe('238.7 83.5% 66.7%');
+  it("turns TeamUp's own Pine into the tokens tokens.css already has", () => {
+    expect(hexToHslTokens('#0b7665')).toBe('170.5 82.9% 25.3%');
+  });
+
+  it('carries the hue and saturation the subtle tint is made from', () => {
+    expect(tokensFor('#0b7665')).toMatchObject({ primaryHue: '170.5', primarySaturation: '82.9%' });
   });
 
   it('puts light text on dark colours and dark text on light ones', () => {

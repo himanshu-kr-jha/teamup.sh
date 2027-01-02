@@ -21,7 +21,7 @@ test('the others in a conversation see who is typing, and it goes when they stop
 
   // Alice starts to write.
   await box.pressSequentially('Hello th', { delay: 40 });
-  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name} is typing…`, { timeout: 10_000 });
+  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name.split(' ')[0]} is typing…`, { timeout: 10_000 });
   await pat.page.screenshot({ path: 'test-results/typing-seen.png' });
   // Never shown to the person typing.
   await expect(alice.page.getByTestId('typing-indicator')).toHaveText('');
@@ -37,7 +37,7 @@ test('the others in a conversation see who is typing, and it goes when they stop
   // She writes and sends: it goes as the message arrives.
   const words = `typed and sent ${Date.now()}`;
   await box.pressSequentially(words.slice(0, 6), { delay: 40 });
-  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name} is typing…`, { timeout: 10_000 });
+  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name.split(' ')[0]} is typing…`, { timeout: 10_000 });
   await box.pressSequentially(words.slice(6));
   await box.press('Enter');
   await expect(pat.page.getByText(words)).toBeVisible();
@@ -45,12 +45,12 @@ test('the others in a conversation see who is typing, and it goes when they stop
 
   // She types and then just stops: it goes by itself after a pause.
   await box.pressSequentially('one more', { delay: 40 });
-  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name} is typing…`, { timeout: 10_000 });
+  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name.split(' ')[0]} is typing…`, { timeout: 10_000 });
   await expect(seenByPat).toHaveText('', { timeout: 12_000 });
 
   // Leaving the conversation is stopping too.
   await box.pressSequentially(' again', { delay: 40 });
-  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name} is typing…`, { timeout: 10_000 });
+  await expect(seenByPat).toHaveText(`${PEOPLE.alice.name.split(' ')[0]} is typing…`, { timeout: 10_000 });
   await alice.page.goto('/tasks');
   await expect(seenByPat).toHaveText('', { timeout: 10_000 });
 });

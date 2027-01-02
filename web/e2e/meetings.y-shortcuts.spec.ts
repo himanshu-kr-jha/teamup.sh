@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { accountEntry, openAccount } from './support/frame';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { keyNames } from './support/keys';
 import { TASKS } from './support/people';
@@ -119,7 +120,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/tasks/);
     await page.keyboard.press('g');
     await page.keyboard.press('k');
-    await expect(page).toHaveURL(/\/calendar/);
+    await expect(page).toHaveURL(/\/meetings/);
     // Drive stage 2: G then D goes to Drive.
     await page.keyboard.press('g');
     await page.keyboard.press('d');
@@ -162,7 +163,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(sheet).toBeHidden();
 
     // From the menu too, for whoever does not know the key yet.
-    await page.getByRole('button', { name: 'User menu' }).click();
+    await openAccount(page);
     await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
     await expect(sheet).toBeVisible();
   });
@@ -171,8 +172,8 @@ test.describe('keyboard shortcuts', () => {
     const sam = await as('sam', { width: 390, height: 844 });
     const page = sam.page;
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'User menu' }).click();
-    await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
+    // A phone keeps them under More, with the rest of the account menu.
+    await (await accountEntry(page, /Keyboard shortcuts/)).click();
     const sheet = page.getByTestId('shortcut-sheet');
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(250);
@@ -211,7 +212,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: /Alice Archer/ })).toBeVisible();
 
-    await page.keyboard.press('ControlOrMeta+k');
+    await openPalette(page);
     await input.fill(TASKS.patCerts);
     const task = palette.getByRole('option', { name: new RegExp(TASKS.patCerts) });
     await expect(task).toBeVisible();
@@ -286,7 +287,7 @@ test.describe('keyboard shortcuts', () => {
     await page.goto('/chat');
     const list = page.getByRole('main').locator('aside button[data-conversation]');
     await expect(list.nth(1)).toBeVisible();
-    const names = (await list.locator('span.flex-1').allInnerTexts()).map((t) => t.trim());
+    const names = (await list.locator('[data-name]').allInnerTexts()).map((t) => t.trim());
 
     await list.nth(0).click();
     await expect(page.getByRole('heading', { name: names[0] })).toBeVisible();
@@ -303,15 +304,15 @@ test.describe('keyboard shortcuts', () => {
     const alice = await apiAs('alice');
     const dm = await alice.post('/channels/direct', { userId: idOf('owner') });
     await alice.post(`/channels/${dm.id}/messages`, { content: 'Unread, for the keys', tempId: `keys-${Date.now()}` });
-    // The count beside a conversation's name; a presence dot is round too, so it is told apart by its width.
-    const badge = 'span[class*="min-w-[1.25rem]"]';
+    // The count beside a conversation's name.
+    const badge = '[data-unread-count]';
     const unreadMark = list.filter({ has: page.locator(badge) });
     await expect(unreadMark.first()).toBeVisible({ timeout: 15_000 });
     const expected = await list.evaluateAll((buttons, badge) => {
       const at = buttons.findIndex((b) => b.getAttribute('aria-current') === 'true');
       for (let i = 1; i <= buttons.length; i++) {
         const b = buttons[(at + i) % buttons.length];
-        if (b.querySelector(badge)) return b.querySelector('span.flex-1')?.textContent?.trim() ?? '';
+        if (b.querySelector(badge)) return b.querySelector('[data-name]')?.textContent?.trim() ?? '';
       }
       return '';
     }, badge);
@@ -338,8 +339,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/settings/);
     await expect(page.getByTestId('shortcut-sheet')).toHaveCount(0);
 
-    await page.keyboard.press('ControlOrMeta+k');
-    await expect(page.getByTestId('command-palette')).toBeVisible();
+    await openPalette(page);
     await page.keyboard.press('Escape');
 
     // Remembered on this device, through a reload.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  CalendarClock,
   CalendarDays,
   SquareCheckBig,
   FolderGit2,
@@ -20,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { DialogOverlay, DialogPortal } from '@/shared/components/ui/dialog';
+import { DialogOverlay, DialogPortal } from '@teamup/ui/dialog';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { channelsApi, orgApi } from '@/shared/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -103,9 +104,10 @@ function Palette({ onDone }: { onDone: () => void }) {
     const pages: Item[] = [
       { key: 'p-chat', group: 'Pages', label: 'Chat', icon: icon(MessageSquare), run: go('/chat') },
       ...(places.mail ? [{ key: 'p-mail', group: 'Pages' as const, label: 'Mail', icon: icon(Mail), run: go('/mail') }] : []),
-      { key: 'p-calls', group: 'Pages', label: 'Calls', icon: icon(Video), run: go('/calls') },
-      ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meeting-notes') }] : []),
-      { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/calendar') },
+      { key: 'p-calls', group: 'Pages', label: 'Past calls', icon: icon(Video), run: go('/meetings/calls') },
+      ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meetings/notes') }] : []),
+      { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/meetings') },
+      { key: 'p-standups', group: 'Pages', label: 'Stand-ups', icon: icon(CalendarClock), run: go('/meetings/standups') },
       { key: 'p-tasks', group: 'Pages', label: 'Tasks', icon: icon(SquareCheckBig), run: go('/tasks') },
       { key: 'p-drive', group: 'Pages', label: 'Drive', icon: icon(HardDrive), run: go('/drive') },
       { key: 'p-projects', group: 'Pages', label: 'Projects', icon: icon(FolderGit2), run: go('/projects') },
@@ -128,7 +130,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       detail: c.unreadCount > 0 ? `${unreadText(c.unreadCount)} new` : c.type === 'dm' ? 'Direct message' : undefined,
       icon:
         c.type === 'dm' ? (
-          <PersonAvatar userId={c.counterpartId} name={c.name} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />
+          <PersonAvatar userId={c.counterpartId} name={c.name} className="h-6 w-6" fallbackClassName="text-tiny" decorative />
         ) : (
           icon(c.type === 'announcement' ? Megaphone : Hash)
         ),
@@ -159,7 +161,7 @@ function Palette({ onDone }: { onDone: () => void }) {
           group: 'People',
           label: u.name || u.email,
           detail: u.jobTitle || u.email,
-          icon: <PersonAvatar userId={u.id} name={u.name} src={u.avatarUrl} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />,
+          icon: <PersonAvatar userId={u.id} name={u.name} src={u.avatarUrl} className="h-6 w-6" fallbackClassName="text-tiny" decorative />,
           run: openPerson(u),
         })),
       ...findConversations(channels, term)

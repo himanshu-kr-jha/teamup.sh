@@ -63,7 +63,7 @@ export function OfflineBanner() {
       aria-live="polite"
       className={cn(
         'fixed top-0 left-0 right-0 z-50 px-4 py-2 text-center text-sm font-medium transition-colors',
-        isOnline ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800'
+        isOnline ? 'bg-warning-subtle text-warning-subtle-foreground' : 'bg-destructive-subtle text-destructive-subtle-foreground'
       )}
     >
       <div className="flex items-center justify-center gap-2">

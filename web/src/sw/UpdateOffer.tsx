@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { useActiveCall } from '@/features/calls/ActiveCallProvider';
 import { applyUpdate, isUpdateReady, subscribeToUpdate } from './register';
 

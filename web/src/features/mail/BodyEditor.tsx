@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { LetterB, Italic, LinkHorizontal, List, ListOrdered, Quote } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { escapeHtml, linkTarget, sanitizeHtml } from './sanitize';
 
@@ -144,22 +144,20 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
 
 function Tool({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
+    <IconButton
+      label={label}
       // Pressing a tool must not take the caret out of the text it acts on.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 lg:w-8"
+      className="size-9 text-muted-foreground lg:size-8"
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 
-/** LetterB, italic, the two lists, a link and a quote, for the editor above or below it. */
-export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorHandle>; className?: string }) {
+/** Bold, italic, the two lists, a link and a quote, for the editor above or below it. */
+export function FormatBar({ editor, className, few }: { editor: RefObject<BodyEditorHandle>; className?: string; /** A phone's short bar: no numbered list or quote. */ few?: boolean }) {
   const [linking, setLinking] = useState(false);
   const [url, setUrl] = useState('');
   const saved = useRef<Range | null>(null);
@@ -212,7 +210,7 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
   }
   return (
     <div role="toolbar" aria-label="Formatting" className={cn('flex items-center gap-0.5', className)}>
-      <Tool label="LetterB" onClick={() => editor.current?.command('bold')}>
+      <Tool label="Bold" onClick={() => editor.current?.command('bold')}>
         <LetterB className="h-4 w-4" aria-hidden="true" />
       </Tool>
       <Tool label="Italic" onClick={() => editor.current?.command('italic')}>
@@ -221,15 +219,19 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
       <Tool label="Bulleted list" onClick={() => editor.current?.command('ul')}>
         <List className="h-4 w-4" aria-hidden="true" />
       </Tool>
-      <Tool label="Numbered list" onClick={() => editor.current?.command('ol')}>
-        <ListOrdered className="h-4 w-4" aria-hidden="true" />
-      </Tool>
+      {!few && (
+        <Tool label="Numbered list" onClick={() => editor.current?.command('ol')}>
+          <ListOrdered className="h-4 w-4" aria-hidden="true" />
+        </Tool>
+      )}
       <Tool label="Add a link" onClick={openLink}>
         <LinkHorizontal className="h-4 w-4" aria-hidden="true" />
       </Tool>
-      <Tool label="Quote" onClick={() => editor.current?.command('quote')}>
-        <Quote className="h-4 w-4" aria-hidden="true" />
-      </Tool>
+      {!few && (
+        <Tool label="Quote" onClick={() => editor.current?.command('quote')}>
+          <Quote className="h-4 w-4" aria-hidden="true" />
+        </Tool>
+      )}
     </div>
   );
 }

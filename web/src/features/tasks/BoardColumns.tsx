@@ -1,10 +1,12 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
-import { hiddenSides } from '@/shared/utils/hiddenSides';
+import { hiddenSides } from '@teamup/ui/hidden-sides';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { DropColumn } from './boardDrag';
-import { PRIORITY_DOT } from './TaskCard';
+import { IconButton } from '@teamup/ui/button';
+import { TaskStatusIcon } from '@teamup/ui/status-icon';
+import { PriorityIcon } from './TaskCard';
 import type { Priority } from './boardState';
 
 /** One column of the board: a status, a person, a priority or a project. */
@@ -19,9 +21,8 @@ export interface BoardGroup<T extends { id: string }> {
   updated?: number;
   /** The status a card dropped here takes; none when dropping here means nothing. */
   dropStatus?: string;
-  /** The header's tint, for statuses. */
-  head?: string;
-  body?: string;
+  /** The status it holds, drawn as its shape beside the title. */
+  status?: string;
   /** A person's avatar or a priority's dot beside the title. */
   person?: { id?: string; name: string };
   priority?: Priority;
@@ -52,11 +53,14 @@ function useOverflow(el: HTMLElement | null) {
   return sides;
 }
 
-function GroupMark<T extends { id: string }>({ group }: { group: BoardGroup<T> }) {
+/** What stands beside a group's title: a person's picture, a priority's bars or a status's shape. */
+export function GroupMark<T extends { id: string }>({ group }: { group: BoardGroup<T> }) {
   if (group.person) {
-    return <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5 shrink-0" fallbackClassName="text-[9px]" decorative />;
+    return <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5 shrink-0" fallbackClassName="text-tiny" decorative />;
   }
-  if (group.priority) return <span className={cn('h-2 w-2 shrink-0 rounded-full', PRIORITY_DOT[group.priority])} aria-hidden />;
+  if (group.priority) return <PriorityIcon priority={group.priority} />;
+  // The title says the status in words beside it.
+  if (group.status) return <TaskStatusIcon status={group.status} decorative />;
   return null;
 }
 
@@ -97,7 +101,19 @@ export function BoardColumns<T extends { id: string }>({
 
   return (
     <div className="relative h-full min-h-0">
-      <div ref={setRow} className="flex h-full min-h-0 gap-3 overflow-x-auto pb-2" data-testid="board-columns">
+      {/* One grid of two rows, the headers and the cards, with each column a
+          subgrid of them: every header is as tall as the tallest, so one whose
+          news count wraps under its title does not stand above the rest. */}
+      <div
+        ref={setRow}
+        className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-x-3 overflow-x-auto pb-2"
+        style={{
+          gridTemplateColumns: groups
+            .map((g) => (g.total === 0 && g.items.length === 0 ? (dragging && g.dropStatus ? '4rem' : '2.5rem') : 'minmax(13.5rem,1fr)'))
+            .join(' '),
+        }}
+        data-testid="board-columns"
+      >
         {groups.map((group) => {
           const empty = group.total === 0 && group.items.length === 0;
           const Tag = group.dropStatus ? DropColumn : PlainColumn;
@@ -117,8 +133,8 @@ export function BoardColumns<T extends { id: string }>({
                 // least important thing on the board, and a full-height band of
                 // saturated colour shouted the loudest in dark mode.
                 className={cn(
-                  'flex w-10 shrink-0 flex-col items-center gap-2 rounded-lg bg-muted/50 py-3 text-muted-foreground transition-[width,box-shadow]',
-                  dragging && group.dropStatus && 'w-16 border border-dashed border-primary/50 bg-primary/5'
+                  'row-span-2 flex min-h-0 flex-col items-center gap-2 rounded-lg bg-muted/50 py-3 text-muted-foreground transition-[box-shadow]',
+                  dragging && group.dropStatus && 'border border-dashed border-primary/50 bg-primary/5'
                 )}
               >
                 <GroupMark group={group} />
@@ -135,15 +151,16 @@ export function BoardColumns<T extends { id: string }>({
               role="region"
               aria-label={group.title}
               data-board-column={group.id}
-              className="flex min-h-0 min-w-[13.5rem] max-w-[24rem] flex-1 basis-0 flex-col rounded-lg transition-shadow"
+              className="row-span-2 grid min-h-0 grid-rows-subgrid rounded-lg bg-muted/50 transition-shadow"
             >
-              <div className={cn('flex items-center gap-2 rounded-t-lg px-3 py-2 text-sm font-medium', group.head ?? 'bg-muted')} aria-label={label}>
+              {/* The news count moves under the title when both do not fit, so the status is never cut short. */}
+              <div className="flex flex-wrap content-start items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
                 <GroupMark group={group} />
                 <span className="min-w-0 truncate">{group.title}</span>
-                <span className="text-xs tabular-nums opacity-70">{group.total}</span>
+                <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
                 {!!group.updated && <UpdatedCount n={group.updated} className="ml-auto" />}
               </div>
-              <div className={cn('min-h-[6rem] flex-1 space-y-2 overflow-y-auto rounded-b-lg p-2', group.body ?? 'bg-muted/40')} data-board-group={group.id}>
+              <div className="min-h-0 space-y-2 overflow-y-auto rounded-b-lg p-2" data-board-group={group.id}>
                 {group.items.map(({ task, after }) => (
                   <Fragment key={task.id}>
                     {after && separator}
@@ -171,10 +188,10 @@ export function BoardColumns<T extends { id: string }>({
 export function UpdatedCount({ n, className }: { n: number; className?: string }) {
   return (
     <span
-      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 text-[11px] font-medium leading-5 tabular-nums text-amber-900 dark:bg-amber-400/15 dark:text-amber-200', className)}
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-subtle px-1.5 text-caption font-medium leading-5 tabular-nums text-warning-subtle-foreground', className)}
       data-testid="column-updated"
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+      <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
       {n} updated
     </span>
   );
@@ -195,18 +212,15 @@ function EdgeButton({ side, onClick }: { side: 'left' | 'right'; onClick: () => 
           side === 'left' ? 'left-0 bg-gradient-to-r' : 'right-0 bg-gradient-to-l'
         )}
       />
-      <button
-        type="button"
+      <IconButton
+        variant="outline"
         onClick={onClick}
-        aria-label={side === 'left' ? 'Scroll to earlier columns' : 'Scroll to more columns'}
+        label={side === 'left' ? 'Scroll to earlier columns' : 'Scroll to more columns'}
         data-testid={`board-scroll-${side}`}
-        className={cn(
-          'absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          side === 'left' ? 'left-1' : 'right-1'
-        )}
+        className={cn('absolute top-1/2 -translate-y-1/2 rounded-full shadow-menu', side === 'left' ? 'left-1' : 'right-1')}
       >
-        {side === 'left' ? <ChevronLeft className="h-5 w-5" aria-hidden /> : <ChevronRight className="h-5 w-5" aria-hidden />}
-      </button>
+        {side === 'left' ? <ChevronLeft aria-hidden /> : <ChevronRight aria-hidden />}
+      </IconButton>
     </>
   );
 }

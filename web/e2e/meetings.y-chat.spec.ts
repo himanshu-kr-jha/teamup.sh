@@ -80,7 +80,7 @@ test.describe('links', () => {
     // A link to TeamUp opens right here.
     const tabs = alice.page.context().pages().length;
     await bubble.getByRole('link', { name: `${baseURL}/calendar` }).click();
-    await expect(alice.page).toHaveURL(/\/calendar$/);
+    await expect(alice.page).toHaveURL(/\/meetings$/);
     expect(alice.page.context().pages().length).toBe(tabs);
   });
 });
@@ -162,7 +162,7 @@ test.describe('history', () => {
     });
 
     await page.goto(`/chat/${room.id}`);
-    await expect(page.getByText('Loading messages…')).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading messages' })).toBeAttached();
     const text = `quick hello ${Date.now()}`;
     await composer(page).fill(text);
     await composer(page).press('Enter');

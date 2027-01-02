@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './support/meetings';
+import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql, createOnCalendar } from './support/meetings';
 
 // Guests from outside the organization: the organizer makes a guest link for a
 // scheduled meeting, somebody with no account opens it, gives their name and
@@ -78,6 +78,8 @@ test.describe('guests', () => {
     await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByRole('button', { name: 'Leave' })).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByText('Pat Partner (guest) (you)')).toBeVisible({ timeout: 20_000 });
+    // A guest leaves from the end of the same control bar as everybody else.
+    await expect(guest.page.getByRole('group', { name: 'Call controls' }).getByRole('button').last()).toHaveAccessibleName('Leave the call');
     await expect(guest.page.getByText('Olivia Owner', { exact: true })).toBeVisible();
     // A guest has no account to mute anybody with.
     await expect(guest.page.getByRole('button', { name: /^Mute / })).toHaveCount(0);
@@ -113,7 +115,7 @@ test.describe('guests', () => {
       // The organizer schedules it with an outside guest's address.
       const olivia = await as('owner');
       await olivia.page.goto(`/calendar?date=${dayParam(new Date())}`);
-      await olivia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(olivia.page, 'Create meeting');
       const dialog = olivia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill(title);
       await dialog.getByLabel('Starts', { exact: true }).fill(localInput(minutesFromNow(10)));
@@ -175,7 +177,7 @@ test.describe('guests', () => {
       await expect(guest.page.getByLabel('Passcode')).toHaveCount(0);
       await guest.page.getByLabel('Your name').fill('Chris Client');
       await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
-      await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
       await expect(olivia.page.getByText('Chris Client (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
 
       // Back from the same browser by opening the link again: one click, as the
@@ -183,17 +185,17 @@ test.describe('guests', () => {
       await guest.page.goto(direct);
       await expect(guest.page.getByTestId('guest-rejoin')).toContainText('Chris Client');
       await guest.page.getByRole('button', { name: 'Join again' }).click();
-      await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
       await expect(olivia.page.getByText('Chris Client (guest)', { exact: true })).toHaveCount(1, { timeout: 20_000 });
       expect(sql(`SELECT COUNT(*) FROM call_guests WHERE call_id = '${id}'`)).toBe('1');
       await expect.poll(() => hearing(olivia.page), { timeout: 20_000 }).toBe(true);
 
       // Leaving, then joining again from the page itself.
-      await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await guest.page.getByRole('button', { name: 'Leave the call' }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.');
       await guest.page.getByRole('button', { name: 'Join again' }).click();
       await guest.page.getByRole('button', { name: 'Join again' }).click();
-      await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
       await expect(olivia.page.getByText('Chris Client (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
       // Heard again, whatever LiveKit's client logs about the race on the way.
       // (Olivia joined with her microphone off, as members join meetings, so
@@ -291,9 +293,9 @@ test.describe('guests', () => {
     await olivia.page.goto(`/calls/${id}`);
     await olivia.page.getByRole('button', { name: /^Join( now)?$/ }).click();
     await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
-    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
     await expect(olivia.page.getByText('Dana Designer (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
-    await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await guest.page.getByRole('button', { name: 'Leave the call' }).click();
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
 
     // A cancelled meeting says so instead.

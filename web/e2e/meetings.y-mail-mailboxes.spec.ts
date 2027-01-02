@@ -5,6 +5,7 @@ import { layoutProblems } from './support/layout';
 import { MAIL_HOST, ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { sectionLink, expectSection, toMailSubPage } from './support/settings';
 
 // TeamUp Mail, stage 2: mailboxes, addresses and mail apps (.scratch/mail/spec.md
 // section 2, criteria MB-17 to MB-21). The test ids, labels and words are in
@@ -30,14 +31,20 @@ const domainCard = (page: Page) => page.locator(`[data-testid="mail-domain"][dat
 const check = (page: Page, record: string) => domainCard(page).locator(`[data-testid="mail-check"][data-record="${record}"]`);
 const mailboxRow = (page: Page, userId: string) => page.locator(`[data-testid="mailbox-row"][data-user-id="${userId}"]`);
 
-async function openMail(page: Page) {
-  await page.goto('/organization?tab=mail');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+/** Organization, Mail, on one of its sub-pages (Mailboxes unless named). */
+async function openMail(page: Page, sub: 'mailboxes' | 'domains' = 'mailboxes') {
+  await page.goto(`/organization?tab=mail&mail=${sub}`);
+  await expectSection(page, 'Mail for everyone');
+}
+
+/** Moves to another of Organization, Mail's sub-pages without leaving the page. */
+async function toSubPage(page: Page, name: 'Domains' | 'Mailboxes') {
+  await toMailSubPage(page, name);
 }
 
 async function openSettingsMail(page: Page) {
   await page.goto('/settings?tab=mail');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expectSection(page, 'Mail');
   await expect(page.getByTestId('mail-card')).toBeVisible();
 }
 
@@ -75,10 +82,11 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
 
   test('MB-17: the administrator previews, edits one address, turns on, and sees the people and the live MX row', async ({ as }) => {
     const { page } = await as(MIA);
-    await openMail(page);
-    await expect(page.getByRole('heading', { name: 'Mailboxes', exact: true })).toBeVisible();
-    await expect(page.getByTestId('mailboxes-needs')).toHaveCount(0);
+    await openMail(page, 'domains');
     await expect(check(page, 'mx')).toHaveAttribute('data-state', 'not-yet');
+    await toSubPage(page, 'Mailboxes');
+    await expect(page.getByRole('tabpanel', { name: 'Mailboxes' })).toBeVisible();
+    await expect(page.getByTestId('mailboxes-needs')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Turn on mailboxes' }).click();
     const rows = page.getByTestId('mailbox-preview-row');
@@ -103,6 +111,7 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
     await expect(page.getByTestId('mailbox-preview-row')).toHaveCount(0);
     await expect(page.getByTestId('mx-sentence')).toHaveText(MX_SENTENCE);
     // The MX row is live: it says what DNS has rather than "Not yet".
+    await openMail(page, 'domains');
     await expect
       .poll(
         async () => {
@@ -112,6 +121,7 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
         { timeout: 30_000 }
       )
       .not.toBe('not-yet');
+    await toSubPage(page, 'Mailboxes');
 
     // The search finds people by name.
     await page.getByRole('searchbox', { name: 'Search mailboxes' }).fill('Asha Pat');
@@ -208,7 +218,7 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
     const mail = breakdown.locator('div', { has: page.getByRole('term').filter({ hasText: /^Mail$/ }) });
     await expect(mail).toHaveCount(1);
     await expect(mail.getByRole('definition')).toHaveText(/\d/);
-    await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toBeVisible();
+    await expect(sectionLink(page, 'Mail')).toBeVisible();
   });
 
   test('MB-21: at 375 pixels the people list and Settings, Mail have no horizontal scrolling', async ({ as }) => {

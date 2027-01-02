@@ -1,17 +1,16 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BarChart3, FolderGit2, Loader2, Plus, Search } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ListChecks, Loader2, Plus, Search, SearchX } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
 import { byName } from '@/shared/utils/peopleSearch';
 import { orgApi, projectsApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { keepShowing, tabScrollLeft } from '@/shared/components/ui/scroll-tabs-list';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
 import { useTaskNews } from '@/features/notifications/unreadTasks';
@@ -20,12 +19,13 @@ import { useShortcut, overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { isTypingTarget } from '@/shared/shortcuts/keys';
 import { singleKeysOn } from '@/shared/shortcuts/preference';
-import { ErrorState, LoadingState } from './dashboard/parts';
-import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type DragData } from './boardDrag';
+import { ErrorState } from './dashboard/parts';
+import { BoardSkeleton } from './TasksSkeleton';
+import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, type DragData } from './boardDrag';
 import { BlockedOnDialog } from './BlockedOnDialog';
 import { liveTaskQuery } from './liveQuery';
 import { ownFirst, ownKinds } from './boardFilters';
-import { BOARD_PAGE, boardOrder, boardParams, columnOf, moveOnBoard, remainingIn, showMore, withMoved, type BoardPage } from './boardPage';
+import { BOARD_PAGE, boardEmpty, boardOrder, clearViewWords, boardParams, columnOf, moveOnBoard, remainingIn, showMore, withMoved, type BoardPage } from './boardPage';
 import {
   BUILT_IN,
   DUE_WORDS,
@@ -52,6 +52,7 @@ import {
   rememberedBoard,
   rememberedDisplay,
   sameDisplay,
+  NO_FILTER,
   sameFilter,
   savedViewDef,
   statusTitle,
@@ -65,27 +66,20 @@ import {
   type ViewDef,
 } from './boardState';
 import { BoardColumns, type BoardGroup } from './BoardColumns';
+import { BoardHeader } from './BoardHeader';
+import { EmptyState } from '@teamup/ui/empty-state';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { DisplayMenu } from './DisplayMenu';
 import { FilterChips, FilterMenu, type FilterField } from './FilterMenu';
-import { TaskCard, type BoardTask, type CardMarks } from './TaskCard';
+import { PhoneTaskRow, TaskCard, type BoardTask, type CardMarks } from './TaskCard';
 import { TaskList } from './TaskList';
 import { UpdatedChip } from './UpdatedChip';
 import { ViewsBar } from './ViewsBar';
+import { listOrdered } from './phoneGestures';
+import { BulkBar } from './BulkBar';
+import { toggled } from './bulk';
+import { PhoneHeader, PhoneList } from './PhoneList';
 import { useSavedViewChanges, useSavedViews } from './useSavedViews';
-
-// Spelled out in full, class by class: Tailwind only generates what it can read
-// in the source, so building these by adding '/50' to a name produced nothing.
-// Light mode tints the whole column faintly. Dark mode keeps the body neutral
-// and gives the header only a soft wash of the status colour: solid -950
-// fills were the loudest thing on a dark board.
-const STATUS_TINT: Record<string, { head: string; body: string }> = {
-  todo: { head: 'bg-gray-100 dark:bg-white/5', body: 'bg-gray-100/50 dark:bg-muted/40' },
-  in_progress: { head: 'bg-blue-100 dark:bg-blue-500/15', body: 'bg-blue-100/50 dark:bg-muted/40' },
-  in_review: { head: 'bg-purple-100 dark:bg-purple-500/15', body: 'bg-purple-100/50 dark:bg-muted/40' },
-  blocked: { head: 'bg-red-100 dark:bg-red-500/15', body: 'bg-red-100/50 dark:bg-muted/40' },
-  done: { head: 'bg-green-100 dark:bg-green-500/15', body: 'bg-green-100/50 dark:bg-muted/40' },
-};
 
 /** Cards per column when the board is grouped by something other than status, and has to hold them all to group. */
 const GROUPED_PAGE = 200;
@@ -340,6 +334,10 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     setShownFor({ showing, shown: next });
   };
   const more = (status: string) => showMoreTo(status, showMore(shown, status));
+  // Tasks picked in the list to act on together, for as long as it shows the same tasks.
+  const [picked, setPicked] = useState<{ showing: string; ids: Set<string> }>({ showing, ids: new Set() });
+  const selected = picked.showing === showing ? picked.ids : new Set<string>();
+  const selection = { has: (id: string) => selected.has(id), toggle: (id: string) => setPicked({ showing, ids: toggled(selected, id) }) };
   const moved = useRef<{ showing: string; ids: string[] }>({ showing, ids: [] });
   const rememberMoved = (id: string) => {
     const list = moved.current.showing === showing ? moved.current.ids : [];
@@ -422,7 +420,8 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const draggedTask = dragging ? tasks.find((t) => t.id === dragging.taskId) : undefined;
   const dragData = (task: BoardTask): DragData => ({ taskId: task.id, status: task.status, title: task.title });
   // Dragging changes the status, so it is only for a board in status columns.
-  const canDrag = (task: BoardTask) => groupBy === 'status' && task.can?.edit !== false;
+  // A phone's finger swipes a row to Done and holds it for its menu instead.
+  const canDrag = (task: BoardTask) => wide && groupBy === 'status' && task.can?.edit !== false;
 
   // ---- Groups -------------------------------------------------------------
 
@@ -438,7 +437,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           total: countIn(s.id),
           updated: board?.updated?.[s.id] ?? items.filter((i) => news.has(i.task.id)).length,
           dropStatus: s.id,
-          ...STATUS_TINT[s.id],
+          status: s.id,
         };
       });
     }
@@ -480,26 +479,12 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     return <ShowMore left={left} busy={loadingMore === group.id} onClick={() => more(group.id)} label={group.title} />;
   };
 
-  // ---- Phone: one column at a time ---------------------------------------
+  // ---- Phone: one list of every status ------------------------------------
 
   // One layout in the page at a time, so every card is there once: for the
   // keys, for screen readers, and for the work of drawing them.
   const wide = useMediaQuery('(min-width: 768px)');
-  const [phoneColumn, setPhoneColumn] = useState<string>('todo');
-  const phoneStatus = filter.status !== 'all' ? filter.status : phoneColumn;
-  const onPhone = columnOf(board, phoneStatus);
-  // The chosen status pill is always wholly in view, as the chosen view is.
-  const pillRow = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const row = pillRow.current;
-    if (!row) return;
-    const show = () => {
-      const active = row.querySelector<HTMLElement>('[aria-pressed="true"]');
-      if (active) row.scrollTo({ left: tabScrollLeft(row, active) });
-    };
-    show();
-    return keepShowing(row, show);
-  }, [phoneStatus, wide, resolved]);
+  const [phoneSearch, setPhoneSearch] = useState(false);
 
   // ---- Keyboard -----------------------------------------------------------
 
@@ -605,20 +590,46 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
   const card = (task: BoardTask, group: string, surface: 'wide' | 'phone') => (
     <DraggableTask surface={surface} data={dragData(task)} disabled={!canDrag(task)} itemProps={itemProps(task, group)}>
-      <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
+      {surface === 'phone' ? (
+        <PhoneTaskRow
+          task={task}
+          onUpdate={(change) => {
+            changeTask(change);
+            if (change.data.status !== 'blocked') toast.success(`Moved to ${statusTitle(change.data.status)}.`);
+          }}
+          marks={marks}
+          presence={presence}
+          display={display}
+          selection={{
+            selecting: selected.size > 0,
+            selected: selected.has(task.id),
+            onToggle: () => selection.toggle(task.id),
+            onStart: () => setPicked({ showing, ids: new Set([task.id]) }),
+          }}
+        />
+      ) : (
+        <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
+      )}
     </DraggableTask>
   );
 
   // News the view in front of you does not show: under another view, another
   // project, or a filter. Said once, quietly, with the way to it.
   const hidden = updatedOnly || waiting ? 0 : hiddenNews(newsCount, board?.updated);
-  const caughtUp = updatedOnly && !!board && total === 0 && !search;
 
   const onlyProject = filter.projects.length === 1 && filter.projects[0] !== NO_PROJECT ? projects.find((p) => p.key.toUpperCase() === filter.projects[0]) : undefined;
-  const emptyBecauseFiltered = !updatedOnly && !!board && total === 0 && (chips.length > 0 || !!search);
+  const empty = boardEmpty({
+    loaded: !!board,
+    total,
+    filtered: chips.length > 0,
+    searching: !!search,
+    updatedOnly,
+    viewFiltered: view.builtIn && !sameFilter(view.filter, NO_FILTER),
+  });
 
   const viewsBar = (
       <ViewsBar
+        pills={!wide}
         views={views}
         saved={savedViews}
         active={view.id}
@@ -665,62 +676,58 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   );
 
   if (!resolved) {
-    return <LoadingState label="Loading tasks" />;
+    return (
+      <div className="h-full p-3 md:p-6">
+        <BoardSkeleton layout={display.layout} />
+      </div>
+    );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* The page's one header: where you are, how it is laid out, and the way to the reports. */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 md:gap-3 md:px-6">
-        <h1 className="text-xl font-bold">Tasks</h1>
-        <div role="radiogroup" aria-label="Layout" className="hidden items-center rounded-md border border-border p-0.5 md:inline-flex">
-          {(['board', 'list'] as const).map((mode) => (
-            <Button
-              key={mode}
-              role="radio"
-              aria-checked={display.layout === mode}
-              variant={display.layout === mode ? 'secondary' : 'ghost'}
-              size="sm"
-              className="h-7 px-2.5 capitalize"
-              onClick={() => setDisplay({ ...display, layout: mode })}
-            >
-              {mode}
-            </Button>
-          ))}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <Button asChild variant="outline" size="icon" className="shrink-0 lg:hidden" aria-label="Projects">
-            <Link to="/projects">
-              <FolderGit2 className="h-5 w-5" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="hidden h-9 gap-1.5 md:inline-flex">
-            <Link to="/tasks/reports">
-              <BarChart3 className="h-4 w-4" aria-hidden />
-              Reports
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="icon" className="shrink-0 md:hidden" aria-label="Reports">
-            <Link to="/tasks/reports">
-              <BarChart3 className="h-5 w-5" aria-hidden />
-            </Link>
-          </Button>
-          <Button className="hidden h-9 md:inline-flex" size="sm" onClick={() => setCreateOpen(true)} {...shortcutHint('task.new', 'New task')}>
-            New task
-          </Button>
-          <Button size="icon" className="shrink-0 md:hidden" aria-label="New task" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-5 w-5" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Views, search, Filter and Display; then what is filtered, as chips. */}
-      <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-6">
-        {/* A phone has no room for the views beside search, so they have the full width above it. */}
-        {!wide && viewsBar}
-        <div className="flex items-center gap-2" data-testid="board-toolbar">
-          {wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
-          <div className="relative min-w-0 flex-1 md:w-44 md:flex-none xl:w-60">
+    <div className="relative flex h-full min-h-0 flex-col bg-background">
+      {wide ? (
+        <>
+          <BoardHeader layout={display.layout} onLayout={(layout) => setDisplay({ ...display, layout })} onNew={() => setCreateOpen(true)} />
+          {/* Views under the title; then search, Filter and Display; then what is filtered, as chips. */}
+          <div className="shrink-0 border-b border-border px-3 md:px-6">{viewsBar}</div>
+        </>
+      ) : (
+        <PhoneHeader
+          searching={phoneSearch || !!searchQuery}
+          onSearch={() => {
+            setPhoneSearch(true);
+            requestAnimationFrame(() => searchRef.current?.focus());
+          }}
+          filter={
+            <FilterMenu
+              filter={filter}
+              fields={fields}
+              onChange={(next) => setFilter(next)}
+              open={filterOpen}
+              onOpenChange={setFilterOpen}
+              count={updatedOnly ? 0 : chips.length}
+              compact
+              round
+              onDisplay={() => setDisplayOpen(true)}
+            />
+          }
+          views={viewsBar}
+          display={
+            <DisplayMenu
+              anchorOnly
+              display={display}
+              base={view.display}
+              onChange={setDisplay}
+              open={displayOpen}
+              onOpenChange={setDisplayOpen}
+              groupings={view.scope === 'mine' ? ['status', 'priority', 'project'] : ['status', 'assignee', 'priority', 'project']}
+            />
+          }
+        />
+      )}
+      <div className={cn('shrink-0 space-y-2 px-3 md:px-6', wide ? 'py-2.5' : (phoneSearch || searchQuery || chips.length > 0 || updatedOnly || newsCount > 0 || hidden > 0) ? 'pb-1 pt-2' : 'hidden')}>
+        <div className={cn('flex items-center gap-2', !wide && !(phoneSearch || searchQuery) && newsCount === 0 && !updatedOnly && 'hidden')} data-testid="board-toolbar">
+          <div className={cn('relative min-w-0 flex-1 md:w-60 md:flex-none', !wide && !(phoneSearch || searchQuery) && 'hidden')}>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               ref={searchRef}
@@ -737,40 +744,52 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                   setSearchQuery('');
                 }
               }}
+              onBlur={() => !searchQuery && setPhoneSearch(false)}
               className="h-9 text-ellipsis pl-9"
             />
           </div>
           {(newsCount > 0 || updatedOnly) && (
             <UpdatedChip count={newsCount} on={updatedOnly} onToggle={() => setUpdated(!updatedOnly)} />
           )}
-          {/* On a phone the updated button takes the room, so Filter and Display become icons. */}
-          <FilterMenu
-            filter={filter}
-            fields={fields}
-            onChange={(next) => setFilter(next)}
-            open={filterOpen}
-            onOpenChange={setFilterOpen}
-            count={updatedOnly ? 0 : chips.length}
-            compact={!wide && (newsCount > 0 || updatedOnly)}
-          />
-          <DisplayMenu
-            compact={!wide && (newsCount > 0 || updatedOnly)}
-            display={display}
-            base={view.display}
-            onChange={setDisplay}
-            open={displayOpen}
-            onOpenChange={setDisplayOpen}
-            groupings={view.scope === 'mine' ? ['status', 'priority', 'project'] : ['status', 'assignee', 'priority', 'project']}
-          />
+          {/* A phone has Filter in its header, and lists every status as drawn. */}
+          {wide && (
+            <>
+              <FilterMenu
+                filter={filter}
+                fields={fields}
+                onChange={(next) => setFilter(next)}
+                open={filterOpen}
+                onOpenChange={setFilterOpen}
+                count={updatedOnly ? 0 : chips.length}
+              />
+              {/* What is filtered, beside Filter, as the board draws it. */}
+              {!updatedOnly && (
+                <FilterChips
+                  chips={chips}
+                  onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
+                  onClear={() => setFilter(clearedFilter(view))}
+                />
+              )}
+              <DisplayMenu
+                display={display}
+                base={view.display}
+                onChange={setDisplay}
+                open={displayOpen}
+                onOpenChange={setDisplayOpen}
+                groupings={view.scope === 'mine' ? ['status', 'priority', 'project'] : ['status', 'assignee', 'priority', 'project']}
+                className="md:ml-auto"
+              />
+            </>
+          )}
         </div>
         {updatedOnly ? (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="updated-notice">
             <span>Only tasks with news for you, from every view and project{search ? ', matching the search' : ''}.</span>
-            <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm" onClick={() => setUpdated(false)}>
+            <Button variant="link" size="sm" className="text-xs font-medium text-foreground" onClick={() => setUpdated(false)}>
               Show all tasks
-            </button>
+            </Button>
           </p>
-        ) : (
+        ) : wide ? null : (
           <FilterChips
             chips={chips}
             onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
@@ -779,13 +798,13 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         )}
         {hidden > 0 && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="hidden-news">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
             <span>
               {hidden === 1 ? '1 updated task isn’t in this view' : `${hidden} updated tasks aren’t in this view`} -
             </span>
-            <button type="button" className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setUpdated(true)}>
+            <Button variant="link" size="sm" className="text-xs font-medium text-foreground" onClick={() => setUpdated(true)}>
               {hidden === 1 ? 'Show it' : 'Show them'}
-            </button>
+            </Button>
           </p>
         )}
       </div>
@@ -814,86 +833,81 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           if (to !== 'blocked') toast.success(`Moved to ${statusTitle(to)}.`);
         }}
       >
-        {/* Phone: one column at a time, picked here. */}
-        {!wide && (
-          <div
-            data-no-autoscroll="true"
-            data-testid="status-pills"
-            ref={pillRow}
-            className={cn('flex shrink-0 gap-1 border-b border-border px-3 py-2', dragging ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide')}
-          >
-            {STATUSES.map((column) => (
-              <DropColumn
-                as="button"
-                surface="phone"
-                status={column.id}
-                key={column.id}
-                onClick={() => {
-                  setPhoneColumn(column.id);
-                  if (filter.status !== 'all' && filter.status !== column.id) setFilter({ ...filter, status: 'all' });
-                }}
-                aria-pressed={phoneStatus === column.id}
-                overClassName="ring-2 ring-primary ring-offset-1 ring-offset-background scale-105"
-                className={cn(
-                  'flex shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all',
-                  dragging ? 'min-h-[2.75rem]' : 'min-h-[2.25rem]',
-                  phoneStatus === column.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-                  dragging && dragging.status !== column.id && phoneStatus !== column.id && 'border border-dashed border-primary/60 bg-primary/5 text-foreground'
-                )}
-              >
-                {column.title}
-                <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
-                  {countIn(column.id)}
-                </span>
-                {(board?.updated?.[column.id] ?? 0) > 0 && (
-                  <span className="relative -ml-0.5 h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-2 ring-background dark:bg-amber-400" data-testid="pill-news">
-                    <span className="sr-only">, {board?.updated?.[column.id]} updated</span>
-                  </span>
-                )}
-              </DropColumn>
-            ))}
-          </div>
-        )}
-        {!wide && dragging && (
-          <p className="shrink-0 px-3 pt-2 text-xs text-muted-foreground" aria-hidden="true">
-            Drop it on a column above to move it.
-          </p>
-        )}
-
         <div
           ref={boardRef}
-          className={cn('min-h-0 flex-1 overflow-y-auto p-3 transition-opacity md:overflow-hidden md:p-4 md:px-6', display.layout === 'list' && 'md:overflow-y-auto', waiting && !loadingMore && 'opacity-60')}
+          className={cn('min-h-0 flex-1 overflow-y-auto px-4 pt-0 transition-opacity md:overflow-hidden md:p-4 md:px-6', display.layout === 'list' && 'md:overflow-y-auto', waiting && !loadingMore && 'opacity-60')}
           aria-busy={waiting}
           data-testid="board"
         >
           {isLoading || !projectsReady ? (
-            <LoadingState label="Loading tasks" />
+            <BoardSkeleton layout={wide ? display.layout : 'list'} />
           ) : isError && !tasksResponse ? (
             <ErrorState error={error} fallback="Could not load tasks." onRetry={() => refetch()} />
           ) : (
             <>
-              {caughtUp && (
-                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground" role="status">
-                  You are all caught up: nothing you were told about is waiting.
-                  <Button variant="outline" size="sm" className="h-7" onClick={() => setUpdated(false)}>
-                    Show all tasks
-                  </Button>
+              {empty === 'caught-up' && (
+                <div role="status">
+                  <EmptyState
+                    icon={<ListChecks />}
+                    title="You are all caught up"
+                    actions={
+                      <Button variant="outline" onClick={() => setUpdated(false)}>
+                        Show all tasks
+                      </Button>
+                    }
+                  >
+                    You are all caught up: nothing you were told about is waiting.
+                  </EmptyState>
                 </div>
               )}
-              {emptyBecauseFiltered && (
-                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground" role="status">
-                  {filter.projects.length > 0 ? 'No task in these projects matches.' : 'Nothing matches these filters.'}
-                  {filter.projects.length > 0 && (
-                    <Button variant="outline" size="sm" className="h-7" onClick={() => setFilter({ ...filter, projects: [] })}>
-                      Clear project filter
-                    </Button>
-                  )}
-                  {chips.length > (filter.projects.length > 0 ? 1 : 0) && (
-                    <Button variant="ghost" size="sm" className="h-7" onClick={() => setFilter(clearedFilter(view))}>
-                      Clear all filters
-                    </Button>
-                  )}
+              {empty === 'no-results' && (
+                <div role="status">
+                  <EmptyState
+                    icon={<SearchX />}
+                    title={search ? 'No task matches the search' : filter.projects.length > 0 ? 'No task in these projects matches' : 'Nothing matches these filters'}
+                    actions={
+                      <>
+                        {search && (
+                          <Button variant="outline" onClick={() => setSearchQuery('')}>
+                            Clear search
+                          </Button>
+                        )}
+                        {!search && filter.projects.length > 0 && (
+                          <Button variant="outline" onClick={() => setFilter({ ...filter, projects: [] })}>
+                            Clear project filter
+                          </Button>
+                        )}
+                        {!search && chips.length > (filter.projects.length > 0 ? 1 : 0) && (
+                          <Button variant="ghost" onClick={() => setFilter(clearedFilter(view))}>
+                            Clear all filters
+                          </Button>
+                        )}
+                      </>
+                    }
+                  >
+                    {search ? `Nothing here has “${search}” in its title, key or description.` : 'Try fewer filters, or clear them to see every task in this view.'}
+                  </EmptyState>
                 </div>
+              )}
+              {empty === 'view-clear' && (
+                <EmptyState icon={<ListChecks />} title={clearViewWords(view.filter).title}>
+                  {clearViewWords(view.filter).body}
+                </EmptyState>
+              )}
+              {empty === 'nothing-yet' && (
+                <EmptyState
+                  icon={<ListChecks />}
+                  title={view.scope === 'mine' ? 'No tasks for you yet' : 'No tasks here yet'}
+                  actions={
+                    <Button variant="outline" onClick={() => setCreateOpen(true)}>
+                      New task
+                    </Button>
+                  }
+                >
+                  {view.scope === 'mine'
+                    ? 'Tasks given to you, made by you or that you follow show here.'
+                    : 'Tasks show here as soon as somebody in your organization adds one.'}
+                </EmptyState>
               )}
               {groupBy !== 'status' && !loadedAll && (
                 <p className="mb-2 hidden text-xs text-muted-foreground md:block">
@@ -901,22 +915,13 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 </p>
               )}
 
-              {!wide ? (
-                <div className="space-y-2">
-                  {onPhone.length === 0 ? (
-                    <p className="py-12 text-center text-sm text-muted-foreground">Nothing in {statusTitle(phoneStatus).toLowerCase()}.</p>
-                  ) : (
-                    ordered(onPhone).map(({ task, after }) => (
-                      <Fragment key={task.id}>
-                        {after && <EveryoneElse />}
-                        {card(task, phoneStatus, 'phone')}
-                      </Fragment>
-                    ))
-                  )}
-                  {remainingIn(board, phoneStatus) > 0 && (
-                    <ShowMore left={remainingIn(board, phoneStatus)} busy={loadingMore === phoneStatus} onClick={() => more(phoneStatus)} label={statusTitle(phoneStatus)} />
-                  )}
-                </div>
+              {empty ? null : !wide ? (
+                <PhoneList
+                  groups={listOrdered(groups)}
+                  renderItem={(task, group) => card(task, group, 'phone')}
+                  separator={<EveryoneElse />}
+                  footer={showMoreIn}
+                />
               ) : display.layout === 'board' ? (
                 <BoardColumns
                   groups={groups}
@@ -927,7 +932,8 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 />
               ) : (
                 <TaskList
-                  groups={groups}
+                  selection={selection}
+                  groups={listOrdered(groups)}
                   display={display}
                   marks={marks}
                   onUpdate={changeTask}
@@ -952,6 +958,20 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         </DragOverlay>
       </BoardDnd>
 
+      {(wide ? display.layout === 'list' : true) && selected.size > 0 && (
+        <BulkBar ids={[...selected]} onClear={() => setPicked({ showing, ids: new Set() })} />
+      )}
+      {/* The bar takes the bottom while tasks are picked. */}
+      {!wide && selected.size === 0 && (
+        <Button
+          size="icon"
+          onClick={() => setCreateOpen(true)}
+          aria-label="New task"
+          className="absolute bottom-4 right-4 z-20 size-14 rounded-2xl shadow-lg [&_svg]:size-6"
+        >
+          <Plus aria-hidden="true" />
+        </Button>
+      )}
       <CreateTaskDialog open={createOpen} onOpenChange={setCreateOpen} initialProjectId={onlyProject?.id} />
     </div>
   );

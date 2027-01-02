@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './support/fixtures';
+import { signOut as signOutOf } from './support/frame';
 import { apiAs, idOf } from './support/meetings';
 
 // Asked for: the three words a phone offers over its keyboard, on a laptop,
@@ -143,7 +144,7 @@ test.describe('word suggestions', () => {
 
     // A thread's box offers and learns the same.
     await page.getByText('the plinth from Zentrix').hover();
-    await page.getByRole('button', { name: 'Message actions' }).nth(-2).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).nth(-2).click();
     await page.getByRole('menuitem', { name: 'Reply in thread' }).click();
     const reply = page.getByRole('textbox', { name: 'Reply in thread' });
     // The menu hands focus back as it closes, and the box then takes it.
@@ -162,8 +163,7 @@ test.describe('word suggestions', () => {
 
     // Signing out leaves it, for this person alone: somebody else on this browser is not offered it.
     const signOut = async () => {
-      await page.getByRole('button', { name: 'User menu' }).click();
-      await page.getByRole('menuitem', { name: 'Log out' }).click();
+      await signOutOf(page);
       await expect(page).toHaveURL(/\/login/);
     };
     await signOut();

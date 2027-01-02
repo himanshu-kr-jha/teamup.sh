@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Eye } from 'lucide-react';
+import { Button } from '@teamup/ui/button';
 import { useQueryClient } from '@tanstack/react-query';
 import { mailAdminApi, ACCESS_LOG_KEY } from './admin/api';
 import { MAIL_KEYS } from './readApi';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { bandText, bareName, untilWords } from './access';
 
@@ -35,20 +36,21 @@ export function AccessBand({ name, until, sessionId, onEnded }: { name: string; 
     <div
       role="note"
       data-testid="access-band"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 bg-red-700 px-4 py-2 text-sm font-medium text-white dark:bg-red-800"
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-destructive px-4 py-2 text-small font-semibold text-destructive-foreground"
     >
       <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 basis-56">{bandText(bareName(name))}</span>
-      {when && <span className="shrink-0 text-xs font-normal text-white/85">Open {when}</span>}
+      {when && <span className="shrink-0 text-caption font-medium">Open {when}</span>}
       {sessionId && (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="outline"
+          busy={ending}
           onClick={() => void end()}
-          disabled={ending}
-          className="shrink-0 rounded-md border border-white/60 px-2 py-0.5 text-xs font-medium text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60"
+          className="h-7 shrink-0 border-destructive-foreground/70 bg-transparent px-2.5 text-destructive-foreground shadow-none hover:bg-destructive-foreground/15 hover:text-destructive-foreground focus-visible:ring-destructive-foreground"
         >
           End now
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
-import { Button } from '@/shared/components/ui/button';
+import { Check, ChevronLeft, ChevronRight, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import type { BoardFilter, Chip } from './boardState';
@@ -59,6 +59,8 @@ export function FilterMenu({
   onOpenChange,
   count,
   compact = false,
+  round = false,
+  onDisplay,
 }: {
   filter: BoardFilter;
   fields: FilterField[];
@@ -69,6 +71,10 @@ export function FilterMenu({
   count: number;
   /** An icon button, on a phone. */
   compact?: boolean;
+  /** The phone header's round grey button, as the phone board draws it. */
+  round?: boolean;
+  /** A phone's one button is Filter and Display: this opens Display from its list. */
+  onDisplay?: () => void;
 }) {
   const [fieldKey, setFieldKey] = useState<keyof BoardFilter | null>(null);
   const [query, setQuery] = useState('');
@@ -118,9 +124,9 @@ export function FilterMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant={round ? 'secondary' : 'outline'}
           size={compact ? 'icon' : 'sm'}
-          className={cn('shrink-0', compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
+          className={cn('shrink-0', round ? 'relative size-11 rounded-full [&_svg]:!size-5' : compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
           aria-label={count > 0 ? `Filter, ${count} on` : 'Filter'}
           {...shortcutHint('board.filter', 'Filter')}
           data-testid="board-filter"
@@ -129,7 +135,7 @@ export function FilterMenu({
           {!compact && 'Filter'}
           {count > 0 &&
             (compact ? (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground" aria-hidden>
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold text-primary-foreground" aria-hidden>
                 {count}
               </span>
             ) : (
@@ -140,7 +146,7 @@ export function FilterMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align={round ? 'end' : 'start'}
         className="w-72 max-w-[calc(100vw-1.5rem)] p-0"
         collisionPadding={12}
         aria-label={field ? `Filter by ${field.label.toLowerCase()}` : 'Filter by'}
@@ -157,21 +163,39 @@ export function FilterMenu({
             {fields.map((f) => {
               const now = current(f);
               return (
-                <button
+                <Button
                   key={f.key}
-                  type="button"
+                  variant="ghost"
                   role="menuitem"
                   data-filter-item
-                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal focus-visible:bg-accent focus-visible:ring-0 focus-visible:ring-offset-0"
                   onClick={() => pickField(f.key)}
                   aria-label={now ? `${f.label}: ${f.multi && /^\d+$/.test(now) ? `${now} chosen` : now}` : f.label}
                 >
                   <span className="flex-1">{f.label}</span>
                   {now && <span className="max-w-[8rem] truncate text-xs text-muted-foreground">{f.multi && /^\d+$/.test(now) ? `${now} chosen` : now}</span>}
                   <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-                </button>
+                </Button>
               );
             })}
+            {onDisplay && (
+              <>
+                <div className="-mx-1 my-1 h-px bg-border" aria-hidden />
+                <Button
+                  variant="ghost"
+                  role="menuitem"
+                  data-filter-item
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal focus-visible:bg-accent focus-visible:ring-0 focus-visible:ring-offset-0"
+                  onClick={() => {
+                    setOpen(false);
+                    onDisplay();
+                  }}
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  <span className="flex-1">Display</span>
+                </Button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex max-h-[min(26rem,70vh)] flex-col">
@@ -274,19 +298,19 @@ export function FilterChips({ chips, onRemove, onClear, children }: { chips: Chi
       {chips.map((chip) => (
         <span
           key={chip.key}
-          className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/60 pl-2 pr-0.5 text-xs"
+          className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-primary-subtle pl-2.5 pr-0.5 text-xs text-primary-subtle-foreground"
           data-testid="filter-chip"
         >
-          <span className="shrink-0 text-muted-foreground">{chip.label}:</span>
-          <span className="min-w-0 truncate font-medium">{chip.value}</span>
-          <button
-            type="button"
-            className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Remove ${chip.label.toLowerCase()} filter`}
+          <span className="shrink-0">{chip.label}:</span>
+          <span className="min-w-0 truncate font-semibold">{chip.value}</span>
+          <IconButton
+            size="sm"
+            label={`Remove ${chip.label.toLowerCase()} filter`}
+            className="ml-0.5 size-6 shrink-0 rounded-full text-primary-subtle-foreground hover:bg-background/60 [&_svg]:size-3.5"
             onClick={() => onRemove(chip)}
           >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </button>
+            <X aria-hidden />
+          </IconButton>
         </span>
       ))}
       <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={onClear}>

@@ -49,7 +49,8 @@ const bimiCard = (page: Page) => page.getByTestId('mail-bimi');
 
 async function openInbox(page: Page) {
   await page.goto('/mail');
-  await expect(page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
 }
 
 test.describe('TeamUp Mail: sender pictures and BIMI', () => {
@@ -168,7 +169,7 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
   test('BI-10 to BI-12: the administrator uploads a BIMI logo, is refused a bad one in words, and is shown the record; the logo is public', async ({ as }) => {
     const d = await ours(mia, DOMAIN);
     const page = (await as(MAIL_ADMIN)).page;
-    await page.goto('/organization?tab=mail');
+    await page.goto('/organization?tab=mail&mail=sending');
     const whole = bimiCard(page);
     await expect(whole).toBeVisible();
     await expect(whole.getByRole('heading', { name: 'Brand logo in inboxes (BIMI)' })).toBeVisible();
@@ -209,7 +210,7 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
 
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as(MAIL_ADMIN, { phone: 'android', width: 360, height: 800, theme });
-      await phone.page.goto('/organization?tab=mail');
+      await phone.page.goto('/organization?tab=mail&mail=sending');
       const phoneCard = bimiCard(phone.page);
       await phoneCard.scrollIntoViewIfNeeded();
       await expect(phoneCard.getByRole('img', { name: `BIMI logo for ${DOMAIN}` })).toBeVisible();
@@ -217,7 +218,7 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
       await phoneCard.screenshot({ path: `test-results/mail-senders-bimi-phone-${theme}.png` });
     }
     const dark = await as(MAIL_ADMIN, { theme: 'dark' });
-    await dark.page.goto('/organization?tab=mail');
+    await dark.page.goto('/organization?tab=mail&mail=sending');
     await bimiCard(dark.page).scrollIntoViewIfNeeded();
     await bimiCard(dark.page).screenshot({ path: 'test-results/mail-senders-bimi-laptop-dark.png' });
 

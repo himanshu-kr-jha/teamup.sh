@@ -132,7 +132,7 @@ describe('bucketSections', () => {
       completed: [task({ title: 'c', status: 'done' })],
       addedTo: [],
     });
-    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Blocked', 'Overdue', 'Done']);
+    expect(sections.map((s) => s.label)).toEqual(['To do', 'Blocked', 'Overdue', 'Done']);
   });
 
   it('shows the latest finished work first', () => {
@@ -227,10 +227,10 @@ describe('scrumLabel', () => {
 
 describe('completedCaption', () => {
   it('says what Done is counting, in the board\'s words', () => {
-    expect(completedCaption('self', null)).toBe('Done counts the last 7 days. In Progress includes In Review.');
-    expect(completedCaption('team', null)).toBe('Done counts the last 7 days, as no scrum has been saved yet. In Progress includes In Review.');
+    expect(completedCaption('self', null)).toBe('Done counts the last 7 days. In progress includes In review.');
+    expect(completedCaption('team', null)).toBe('Done counts the last 7 days, as no scrum has been saved yet. In progress includes In review.');
     expect(completedCaption('org', new Date(2026, 10, 3).toISOString())).toBe(
-      'Done counts work since the last scrum on Nov 3, 2026. In Progress includes In Review.'
+      'Done counts work since the last scrum on Nov 3, 2026. In progress includes In review.'
     );
   });
 });
@@ -257,7 +257,7 @@ describe('added to', () => {
 
   it('is its own heading in a list of tasks, apart from their own work', () => {
     const sections = bucketSections({ ...empty, pending: [task({ title: 'Mine' })], addedTo: [task({ title: 'Theirs' })] });
-    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Added to']);
+    expect(sections.map((s) => s.label)).toEqual(['To do', 'Added to']);
   });
 
   it('copes with a dashboard from before the bucket existed', () => {

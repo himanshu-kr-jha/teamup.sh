@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { accountEntry, openAvailability } from './support/frame';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { expectSection } from './support/settings';
 
 // Leave and holidays in attendance: the owner's decision of 15 November 2026.
 // People write their own leave; whoever manages them, and administrators, can add
@@ -127,7 +129,7 @@ test.describe('leave and holidays', () => {
     await olivia.page.goto('/leave');
     await expect(olivia.page.getByRole('button', { name: 'Add holiday' })).toHaveCount(0);
     await olivia.page.getByRole('link', { name: 'Organization, Leave & holidays' }).click();
-    await expect(olivia.page.getByRole('tab', { name: 'Leave & holidays', selected: true })).toBeVisible();
+    await expectSection(olivia.page, 'Leave and holidays');
     const holidays = olivia.page.getByRole('region', { name: 'Holidays' });
     await holidays.getByLabel('Date').fill(day);
     await holidays.getByLabel('Name').fill("Founders' day");
@@ -160,8 +162,7 @@ test.describe('leave and holidays', () => {
     const annSession = await as('ann');
     await annSession.page.goto('/chat');
     await expect(annSession.page.getByRole('navigation').getByRole('link', { name: 'Leave' })).toHaveCount(0);
-    await annSession.page.getByRole('button', { name: 'User menu' }).click();
-    await annSession.page.getByRole('menuitem', { name: 'Leave' }).click();
+    await (await accountEntry(annSession.page, 'Leave')).click();
     await expect(annSession.page).toHaveURL(/\/leave$/);
     await expect(annSession.page.getByRole('heading', { name: 'Leave', exact: true })).toBeVisible();
 
@@ -212,7 +213,7 @@ test.describe('leave and holidays', () => {
     await alice.page.goto('/leave');
     await expect(alice.page.getByText('No leave coming up.')).toBeVisible();
 
-    await alice.page.getByRole('button', { name: 'Set your availability' }).click();
+    await openAvailability(alice.page);
     const dialog = alice.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /^On leave/ }).click();
     await dialog.getByLabel(/^Back on/).fill(localDay(3));
@@ -228,7 +229,7 @@ test.describe('leave and holidays', () => {
     expect(roster.find((p: any) => p.userId === idOf('alice'))).toMatchObject({ status: 'on_leave' });
 
     // Back the same day: there was no leave after all.
-    await alice.page.getByRole('button', { name: 'Set your availability' }).click();
+    await openAvailability(alice.page);
     await dialog.getByRole('button', { name: /^Available/ }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);

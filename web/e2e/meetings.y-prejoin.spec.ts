@@ -195,7 +195,7 @@ test.describe('the screen before a call', () => {
     // The caller starts a video call from Calls and is in it at once, to hear it ring.
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New Call' }).click();
+    await olivia.page.getByRole('button', { name: 'Call now' }).click();
     const dialog = olivia.page.getByRole('dialog');
     await dialog.getByLabel('Title (optional)').fill(`Ring ${Date.now()}`);
     await dialog.locator('label', { hasText: 'Alice Archer' }).getByRole('checkbox').check();
@@ -240,12 +240,12 @@ test.describe('the screen before a call', () => {
     try {
       const alice = await as('alice');
       const page = alice.page;
-      await page.goto('/calls');
+      await page.goto('/meetings/standups');
       await page.getByRole('button', { name: `Join ${name}` }).click();
       await expect(prejoinScreen(page)).toBeVisible({ timeout: 20_000 });
       await expect(page.getByRole('heading', { name })).toBeVisible();
       await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await expect(page).toHaveURL(/\/calls$/);
+      await expect(page).toHaveURL(/\/meetings\/standups$/);
       expect(opened(), 'looking is not starting it').toBe('0');
 
       await page.getByRole('button', { name: `Join ${name}` }).click();

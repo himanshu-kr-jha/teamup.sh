@@ -15,7 +15,8 @@ import { PASSWORD, type Person } from './support/people';
 const SHOTS = 'test-results/selfchat';
 
 /** The box in the top bar, on a laptop. */
-const box = (page: Page) => page.locator('header input[type="search"]');
+// The frame's search: in the sidebar on a computer, across the top on a phone.
+const box = (page: Page) => page.locator(':is(header, aside[aria-label="Main navigation"]) input[type="search"]');
 const people = (page: Page) => page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'People' });
 const driveRow = (page: Page, name: string) => page.locator(`[data-testid="drive-row"][data-name="${name}"]`);
 /** Nothing on the page is wider than the screen. */
@@ -53,8 +54,8 @@ test.describe('your own chat', () => {
     await expect(page.getByText('Notes to yourself, files kept in Drive')).toBeVisible();
 
     // Nobody to call, nothing to set up.
-    await expect(page.getByRole('button', { name: 'Call' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Channel settings' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Start a call' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Channel details' })).toHaveCount(0);
 
     // Pinned at the top of the conversations.
     const list = page.locator('aside').getByRole('group');
@@ -96,7 +97,8 @@ test.describe('your own chat', () => {
     const { person } = await newPerson();
     const { page } = await as(person);
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'New chat' }).click();
+    await page.getByRole('button', { name: 'New conversation' }).click();
+    await page.getByRole('menuitem', { name: 'New chat' }).click();
     const dialog = page.getByRole('dialog', { name: 'New chat' });
     const first = dialog.getByRole('option').first();
     await expect(first).toContainText(`${person.name} (You)`);
@@ -147,7 +149,7 @@ test.describe('your own chat', () => {
 
     // In the chat itself: deleting is offered, rewriting is not.
     await rootBubble.hover();
-    await rootBubble.getByRole('button', { name: 'Message actions' }).click();
+    await rootBubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeEnabled();
     await page.keyboard.press('Escape');
@@ -158,7 +160,7 @@ test.describe('your own chat', () => {
     const replyBubble = thread.locator('[data-message-id]').filter({ hasText: 'passport and charger' });
     await expect(replyBubble).toBeVisible();
     await replyBubble.hover();
-    await replyBubble.getByRole('button', { name: 'Message actions' }).click();
+    await replyBubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
     const del = page.getByRole('menuitem', { name: 'Delete', exact: true });
     await expect(del).toBeEnabled();

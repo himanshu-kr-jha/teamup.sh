@@ -1,0 +1,216 @@
+/*
+ * The colours, text sizes and motion every screen uses, as CSS variables.
+ * Tailwind's classes (tailwind-preset.ts) read them, so changing one here
+ * changes every screen, in light and dark alike.
+ *
+ * Colours are HSL channels without hsl() so a class can add opacity
+ * (bg-primary/10). Every text colour on its background is at least 4.5:1, in
+ * both themes; the pairs are checked in tokens.test.ts.
+ */
+@layer base {
+  :root {
+    /* The page and what sits on it. */
+    --background: 0 0% 100%;
+    --foreground: 223 14% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 223 14% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 223 14% 10%;
+    /* The sidebar and other side columns: a shade off the page. */
+    --sidebar: 210 12% 97%;
+    /* The place you are on in the sidebar: a shade deeper than a hovered row, as drawn. */
+    --sidebar-active: 231 24% 92%;
+
+    /*
+     * Pine: the one colour that means "this is the thing to press". An
+     * organization's own colour replaces --primary, --ring, --primary-foreground
+     * and the hue and saturation below (src/shared/branding.ts); the subtle tint
+     * is made from that hue, so it follows the organization's colour too.
+     */
+    --primary: 170 83% 25%;
+    --primary-foreground: 0 0% 100%;
+    --primary-h: 170;
+    --primary-s: 83%;
+    --primary-subtle: var(--primary-h) calc(var(--primary-s) * 0.45) 92%;
+    --primary-subtle-foreground: var(--primary-h) var(--primary-s) 19%;
+
+    /* Quiet fills: a secondary button, a hovered row, a muted panel. */
+    --secondary: 210 17% 95%;
+    --secondary-foreground: 223 14% 10%;
+    --muted: 210 17% 95%;
+    --muted-foreground: 222 8% 41%;
+    --accent: 210 13% 94%;
+    --accent-foreground: 223 14% 10%;
+
+    /* Tones. Each has a solid fill, the text on it, a subtle fill and the text on that. */
+    --destructive: 3 63% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-subtle: 3 70% 95%;
+    --destructive-subtle-foreground: 3 69% 38%;
+    --success: 152 69% 27%;
+    --success-foreground: 0 0% 100%;
+    --success-subtle: 145 44% 92%;
+    --success-subtle-foreground: 152 71% 21%;
+    --warning: 26 90% 37%;
+    --warning-foreground: 0 0% 100%;
+    --warning-subtle: 38 89% 93%;
+    --warning-subtle-foreground: 30 100% 27%;
+    --info: 217 75% 45%;
+    --info-foreground: 0 0% 100%;
+    --info-subtle: 218 73% 94%;
+    --info-subtle-foreground: 217 76% 35%;
+
+    /* Soft colours behind somebody's initials (Mail boards): one per person, picked from their address. */
+    --tint-1: 26 91% 91%;
+    --tint-2: 44 100% 82%;
+    --tint-3: 219 74% 94%;
+    --tint-4: 288 56% 93%;
+    --tint-5: 239 100% 89%;
+    --tint-6: 190 61% 84%;
+    --tint-7: 163 41% 86%;
+
+    /* Solid tiles behind white icons in a phone's settings list (PhoneSettings board); the same in dark mode. */
+    --tile-red: 4 77% 56%;
+    --tile-blue: 217 75% 45%;
+    --tile-slate: 225 10% 32%;
+    --tile-amber: 39 100% 41%;
+    --tile-sky: 206 67% 51%;
+    --tile-ink: 222 16% 16%;
+    --tile-teal: 175 77% 26%;
+    --tile-orange: 17 88% 40%;
+    --tile-green: 149 67% 37%;
+    --tile-violet: 262 83% 58%;
+    --tile-indigo: 224 76% 48%;
+    --tile-pine: 170 84% 19%;
+
+    /* Lines. A field's edge is darker than a divider, so a field reads as one. */
+    --border: 220 13% 91%;
+    --input: 218 8% 56%;
+    --ring: 170 83% 25%;
+
+    --radius: 0.625rem;
+
+    /* Comfortable, the default: body text at 16 px. */
+    --text-caption: 0.75rem;
+    --leading-caption: 1rem;
+    --text-small: 0.875rem;
+    --leading-small: 1.25rem;
+    --text-body: 1rem;
+    --leading-body: 1.5rem;
+    --text-large: 1.125rem;
+    --leading-large: 1.75rem;
+    --text-section: 1.25rem;
+    --leading-section: 1.75rem;
+    --text-page: 1.5rem;
+    --leading-page: 2rem;
+    --text-title: 1.875rem;
+    --leading-title: 2.25rem;
+
+    /* Between 150 and 300 ms: long enough to see where a thing came from, never a wait. */
+    --duration-fast: 150ms;
+    --duration-base: 200ms;
+    --duration-slow: 300ms;
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Compact, a personal setting: body text at 14 px, for people who want more on screen. */
+  :root[data-density='compact'] {
+    --text-caption: 0.6875rem;
+    --leading-caption: 1rem;
+    --text-small: 0.8125rem;
+    --leading-small: 1.125rem;
+    --text-body: 0.875rem;
+    --leading-body: 1.25rem;
+    --text-large: 1rem;
+    --leading-large: 1.5rem;
+    --text-section: 1.125rem;
+    --leading-section: 1.625rem;
+    --text-page: 1.375rem;
+    --leading-page: 1.75rem;
+    --text-title: 1.75rem;
+    --leading-title: 2.125rem;
+  }
+
+  .dark {
+    /* Native controls follow too; a date picker's icon was dark on dark. */
+    color-scheme: dark;
+    --tint-1: 24 37% 21%;
+    --tint-2: 46 61% 18%;
+    --tint-3: 219 35% 22%;
+    --tint-4: 289 26% 21%;
+    --tint-5: 239 37% 29%;
+    --tint-6: 190 41% 19%;
+    --tint-7: 165 34% 18%;
+    --background: 220 15% 8%;
+    --foreground: 216 12% 92%;
+    --card: 223 14% 10%;
+    --card-foreground: 216 12% 92%;
+    --popover: 220 14% 12%;
+    --popover-foreground: 216 12% 92%;
+    --sidebar: 223 14% 10%;
+    --sidebar-active: 220 14% 19%;
+
+    --primary: 167 55% 53%;
+    --primary-foreground: 168 48% 8%;
+    --primary-h: 167;
+    --primary-s: 55%;
+    --primary-subtle: var(--primary-h) calc(var(--primary-s) * 0.8) 13%;
+    --primary-subtle-foreground: var(--primary-h) var(--primary-s) 73%;
+
+    --secondary: 216 14% 14%;
+    --secondary-foreground: 216 12% 92%;
+    --muted: 216 14% 14%;
+    --muted-foreground: 219 9% 64%;
+    --accent: 218 14% 15%;
+    --accent-foreground: 216 12% 92%;
+
+    --destructive: 3 83% 65%;
+    --destructive-foreground: 3 53% 7%;
+    --destructive-subtle: 4 41% 15%;
+    --destructive-subtle-foreground: 4 100% 79%;
+    --success: 151 50% 53%;
+    --success-foreground: 151 60% 7%;
+    --success-subtle: 151 47% 11%;
+    --success-subtle-foreground: 150 57% 68%;
+    --warning: 35 86% 58%;
+    --warning-foreground: 35 60% 8%;
+    --warning-subtle: 36 48% 12%;
+    --warning-subtle-foreground: 38 89% 70%;
+    --info: 218 100% 74%;
+    --info-foreground: 218 60% 10%;
+    --info-subtle: 219 49% 16%;
+    --info-subtle-foreground: 218 100% 83%;
+
+    --border: 220 12% 19%;
+    --input: 218 9% 43%;
+    --ring: 167 55% 53%;
+  }
+
+  html {
+    font-family: 'IBM Plex Sans Variable', 'IBM Plex Sans Devanagari', ui-sans-serif, system-ui, sans-serif,
+      'Apple Color Emoji', 'Segoe UI Emoji';
+    /* Plex's tabular figures keep times and counts from shifting as they change. */
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/*
+ * Whoever asks their system for less motion gets none: menus, dialogs and
+ * sheets appear where they belong instead of sliding there, and nothing eases
+ * between states. What says something is happening stays: a spinner keeps
+ * turning and a recording dot keeps its pulse, where a screen chose that.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-in,
+  .animate-out {
+    animation: none !important;
+  }
+}

@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
+import { TriangleExclamationPoint } from 'lucide-react';
+import { useDelayedFlag } from '@teamup/ui/skeleton';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage, isClientError } from '@/shared/api/errors';
-import { formatDate, formatTime } from '@/shared/utils/cn';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { CALL_SURFACE } from './controlLook';
 import { describeEvent, formatMinutes, orderEvents, peopleFromSessions } from './callLog';
 import { callName } from './callTitle';
 import { ChatTranscript } from './MeetingChat';
@@ -27,25 +29,6 @@ export function CallLogDialog({
   /** Still going, so keep it up to date while it is open. */
   live?: boolean;
 }) {
-  const { data, error, isPending, refetch } = useQuery({
-    queryKey: ['call-log', callId],
-    queryFn: () => callsApi.log(callId).then((res) => res.data),
-    enabled: open,
-    staleTime: 5_000,
-    retry: false,
-    refetchInterval: open && live ? 10_000 : false,
-  });
-
-  // What was written in the meeting's chat stays with the call.
-  const { data: chat } = useQuery({
-    queryKey: ['call-chat', callId],
-    queryFn: () => callsApi.chat(callId).then((res) => res.data.messages),
-    enabled: open && !!data,
-    staleTime: 5_000,
-    retry: false,
-    refetchInterval: open && live ? 10_000 : false,
-  });
-
   // Which call it is, as you call it: the dialog opens from a list of them.
   const { data: call } = useQuery({
     queryKey: ['call', callId],
@@ -56,24 +39,66 @@ export function CallLogDialog({
   });
   const name = call ? callName(call, '') : '';
 
-  const people = data ? peopleFromSessions(data.sessions ?? []) : [];
-  const events = orderEvents(data?.events ?? []);
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className={cn(live && CALL_SURFACE, 'max-w-xl')}>
         <DialogHeader>
           <DialogTitle>Call log</DialogTitle>
           <DialogDescription className="break-anywhere">
             {name ? `${name}: everything` : 'Everything'} that happened in this call. It cannot be edited.
           </DialogDescription>
         </DialogHeader>
+        {open && <CallLogBody callId={callId} live={live} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
+/** The wait for a log: nothing for 300 ms, so a quick one does not flash, then a quiet row. */
+function LoadingRow() {
+  const shown = useDelayedFlag(true);
+  return (
+    <div role="status" aria-label="Loading the log" className="flex min-h-10 items-center gap-2 px-1 py-3 text-small text-muted-foreground">
+      {shown && (
+        <>
+          <span className="size-2 animate-pulse rounded-full bg-muted-foreground/50" aria-hidden="true" />
+          Loading the log
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The log itself: the recording, who was there, what happened and the call's
+ * chat. In the dialog, and in the Past calls tab beside the list.
+ */
+export function CallLogBody({ callId, live }: { callId: string; live?: boolean }) {
+  const { data, error, isPending, refetch } = useQuery({
+    queryKey: ['call-log', callId],
+    queryFn: () => callsApi.log(callId).then((res) => res.data),
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: live ? 10_000 : false,
+  });
+
+  // What was written in the meeting's chat stays with the call.
+  const { data: chat } = useQuery({
+    queryKey: ['call-chat', callId],
+    queryFn: () => callsApi.chat(callId).then((res) => res.data.messages),
+    enabled: !!data,
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: live ? 10_000 : false,
+  });
+
+  const people = data ? peopleFromSessions(data.sessions ?? []) : [];
+  const events = orderEvents(data?.events ?? []);
+
+  return (
+    <>
         {isPending ? (
-          <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Loading the log
-          </div>
+          <LoadingRow />
         ) : !data ? (
           <div role="alert" className="py-8 text-center text-sm">
             <TriangleExclamationPoint className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden="true" />
@@ -149,8 +174,7 @@ export function CallLogDialog({
             )}
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

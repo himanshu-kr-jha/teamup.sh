@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { CALL_SURFACE } from './controlLook';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { callsApi } from '@/shared/api/client';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { MAX_CALL_TITLE, callTitleProblem, cleanCallTitle } from './callTitle';
 
 /** Puts a call's new name wherever the call is already shown. */
@@ -70,6 +71,7 @@ export function RenameCallDialog({
   const problem = callTitleProblem(clean);
   return (
     <FormDialog
+      className={CALL_SURFACE}
       open={open}
       onOpenChange={onOpenChange}
       title="Rename the call"

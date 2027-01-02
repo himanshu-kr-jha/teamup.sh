@@ -1,33 +1,12 @@
 import type { ReactNode } from 'react';
 import { Check, SlidersHorizontal } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
-import { Button } from '@/shared/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Button } from '@teamup/ui/button';
+import { SegmentedControl } from '@teamup/ui/segmented-control';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { CARD_FIELDS, GROUP_WORDS, SORT_WORDS, sameDisplay, type BoardDisplay, type CardField, type GroupBy, type SortBy } from './boardState';
-
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-border p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            'h-7 rounded px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            value === o.value ? 'bg-secondary text-secondary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -50,6 +29,8 @@ export function DisplayMenu({
   onOpenChange,
   compact = false,
   groupings,
+  className,
+  anchorOnly = false,
 }: {
   display: BoardDisplay;
   /** The view's own, for Reset. */
@@ -60,16 +41,27 @@ export function DisplayMenu({
   compact?: boolean;
   /** What the board can be grouped by here. */
   groupings: GroupBy[];
+  className?: string;
+  /**
+   * A phone's: no button of its own, as the Filter button's list opens it,
+   * under this spot; and no layout, as a phone always lists its tasks.
+   */
+  anchorOnly?: boolean;
 }) {
   const toggle = (f: CardField) =>
     onChange({ ...display, fields: display.fields.includes(f) ? display.fields.filter((x) => x !== f) : [...display.fields, f] });
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
+      {anchorOnly ? (
+        <PopoverAnchor asChild>
+          <span className={cn('block h-0', className)} aria-hidden="true" />
+        </PopoverAnchor>
+      ) : (
       <PopoverTrigger asChild>
         <Button
           variant="outline"
           size={compact ? 'icon' : 'sm'}
-          className={cn('shrink-0', compact ? 'h-9 w-9' : 'h-9 gap-1.5 px-3')}
+          className={cn('shrink-0', compact ? 'h-9 w-9' : 'h-9 gap-1.5 px-3', className)}
           aria-label="Display"
           {...shortcutHint('board.display', 'Display')}
           data-testid="board-display"
@@ -78,18 +70,23 @@ export function DisplayMenu({
           {!compact && 'Display'}
         </Button>
       </PopoverTrigger>
+      )}
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1.5rem)] space-y-3 p-3" collisionPadding={12} aria-label="Display options">
-        <Row label="Layout">
-          <Segmented
-            label="Layout"
-            value={display.layout}
-            onChange={(layout) => onChange({ ...display, layout })}
-            options={[
-              { value: 'board', label: 'Board' },
-              { value: 'list', label: 'List' },
-            ]}
-          />
-        </Row>
+        {/* A phone always lists its tasks, so it has no layout to choose. */}
+        {!anchorOnly && (
+          <Row label="Layout">
+            <SegmentedControl
+              size="sm"
+              label="Layout"
+              value={display.layout}
+              onChange={(layout) => onChange({ ...display, layout })}
+              options={[
+                { value: 'board', label: 'Board' },
+                { value: 'list', label: 'List' },
+              ]}
+            />
+          </Row>
+        )}
         <Row label="Group by">
           <Select value={display.groupBy} onValueChange={(v) => onChange({ ...display, groupBy: v as GroupBy })}>
             <SelectTrigger className="h-8 w-40 text-sm" aria-label="Group by">
@@ -119,7 +116,8 @@ export function DisplayMenu({
           </Select>
         </Row>
         <Row label="Card size">
-          <Segmented
+          <SegmentedControl
+            size="sm"
             label="Card size"
             value={display.size}
             onChange={(size) => onChange({ ...display, size })}
@@ -135,19 +133,20 @@ export function DisplayMenu({
             {CARD_FIELDS.map((f) => {
               const on = display.fields.includes(f.id);
               return (
-                <button
+                <Button
                   key={f.id}
-                  type="button"
+                  variant="outline"
+                  size="sm"
                   aria-pressed={on}
                   onClick={() => toggle(f.id)}
                   className={cn(
-                    'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    on ? 'border-primary/40 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'
+                    'h-7 gap-1 rounded-full px-2.5 text-xs shadow-none',
+                    on ? 'border-primary/40 bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle' : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
                   {on && <Check className="h-3 w-3" aria-hidden />}
                   {f.label}
-                </button>
+                </Button>
               );
             })}
           </div>

@@ -8,9 +8,12 @@ import { IS_MAC, comboAria, comboText, parseCombo, type Combo } from './keys';
  */
 export type ShortcutId =
   | 'palette'
+  | 'new'
   | 'help'
   | 'search'
   | 'close'
+  | 'view.sidebar'
+  | 'view.focus'
   | 'go.chat'
   | 'go.mail'
   | 'go.tasks'
@@ -71,10 +74,13 @@ export interface ShortcutInfo {
 }
 
 export const SHORTCUTS: ShortcutInfo[] = [
+  { id: 'new', section: 'Anywhere', label: 'New: a message, channel, task or meeting', keys: ['c'] },
   { id: 'palette', section: 'Anywhere', label: 'Search people, channels, tasks and pages', keys: ['mod+k'] },
   { id: 'help', section: 'Anywhere', label: 'Show keyboard shortcuts', keys: ['?', 'mod+/'] },
   { id: 'search', section: 'Anywhere', label: 'Search on this page', keys: ['/'] },
   { id: 'close', section: 'Anywhere', label: 'Close a dialog, menu or panel', keys: ['escape'] },
+  { id: 'view.sidebar', section: 'Anywhere', label: 'Collapse or open the sidebar', keys: ['mod+\\'] },
+  { id: 'view.focus', section: 'Anywhere', label: 'Focus view: hide the sidebar, or bring it back', keys: ['mod+.'] },
 
   { id: 'go.chat', section: 'Go to', label: 'Chat', keys: ['g c'] },
   { id: 'go.mail', section: 'Go to', label: 'Mail', keys: ['g e'] },

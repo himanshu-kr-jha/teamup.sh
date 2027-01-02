@@ -28,8 +28,8 @@ test('a manager makes a stand-up for their team: the team sees it, nobody else d
   test.setTimeout(90_000);
   const name = `Backend stand-up ${Date.now()}`;
   const mia = await as('mia');
-  await mia.page.goto('/calls');
-  await mia.page.getByRole('button', { name: 'New', exact: true }).click();
+  await mia.page.goto('/meetings/standups');
+  await mia.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
   const dialog = mia.page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill(name);
   await dialog.getByLabel('Time', { exact: true }).fill(timeNow());
@@ -50,12 +50,12 @@ test('a manager makes a stand-up for their team: the team sees it, nobody else d
   // Alice on Backend and Pat on Platform, beneath it, have it; Sam in Sales does not.
   for (const key of ['alice', 'pat'] as const) {
     const s = await as(key);
-    await s.page.goto('/calls');
+    await s.page.goto('/meetings/standups');
     await expect(s.page.getByRole('button', { name: `Join ${name}` })).toBeVisible();
   }
   const sam = await as('sam');
   await sam.page.goto('/calls');
-  await expect(sam.page.getByRole('heading', { name: 'Calls' }).first()).toBeVisible();
+  await expect(sam.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
   await expect(sam.page.getByText(name)).toHaveCount(0);
 
   // And on calendars: Alice's has it, Sam's does not. Tomorrow's, as it runs every
@@ -73,7 +73,7 @@ test('a manager makes a stand-up for their team: the team sees it, nobody else d
 
   // The owner looks after every meeting, but is not in this one by rank.
   const olivia = await as('owner');
-  await olivia.page.goto('/calls');
+  await olivia.page.goto('/meetings/standups');
   const theirs = card(olivia.page, name);
   await expect(theirs.getByText('Not one of yours')).toBeVisible();
   await expect(theirs.getByRole('button', { name: `Edit ${name}` })).toBeVisible();
@@ -99,7 +99,7 @@ test('somebody outside the team with the link knocks, and is let in for the day'
   const meeting = made.standingMeeting;
 
   const alice = await as('alice');
-  await alice.page.goto('/calls');
+  await alice.page.goto('/meetings/standups');
   await alice.page.getByRole('button', { name: `Join ${meeting.name}` }).click();
   await passPrejoin(alice.page);
   await expect(alice.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
@@ -125,8 +125,8 @@ test('somebody outside the team with the link knocks, and is let in for the day'
   // Let in for today's meeting only: the stand-up is still not one of his. (The
   // call he was in stays in his history, as any call does.)
   await leaveCall(sam.page);
-  await sam.page.goto('/calls');
-  await expect(sam.page.getByRole('heading', { name: 'Calls' }).first()).toBeVisible();
+  await sam.page.goto('/meetings/standups');
+  await expect(sam.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
   await expect(sam.page.getByTestId('standing-card').filter({ hasText: meeting.name })).toHaveCount(0);
   await expect(sam.page.getByRole('button', { name: `Join ${meeting.name}` })).toHaveCount(0);
 

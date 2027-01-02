@@ -34,17 +34,18 @@ test.describe('the welcome tour', () => {
     await expect(tour).toBeVisible({ timeout: 10_000 });
     await tour.getByRole('button', { name: 'Show me around' }).click();
 
+    // The places of round one's new sidebar, in its order; Mail only with a mailbox.
     const main = sam.page.getByRole('navigation', { name: 'Main' });
+    const hasMail = (await main.getByRole('link', { name: /^Mail/ }).count()) > 0;
     const places: [string, Locator][] = [
+      ['Activity', main.getByRole('link', { name: /^Activity/ })],
       ['Chat', main.getByRole('link', { name: 'Chat' })],
-      ['Calls and meetings', main.getByRole('link', { name: 'Calls' })],
-      ['Calendar', main.getByRole('link', { name: 'Calendar' })],
-      ['Tasks', main.getByRole('link', { name: 'Tasks' })],
-      ['Projects', main.getByRole('link', { name: 'Projects' })],
+      ...(hasMail ? [['Mail', main.getByRole('link', { name: /^Mail/ })] as [string, Locator]] : []),
+      ['Meetings', main.getByRole('link', { name: 'Meetings' })],
+      ['Tasks', main.getByRole('link', { name: /^Tasks/ })],
+      ['Drive', main.getByRole('link', { name: 'Drive' })],
       ['Your availability', sam.page.locator('[data-tour="availability"]')],
     ];
-    // Meeting notes are only for whoever is given them (16 November), so a member has no such place.
-    await expect(main.getByRole('link', { name: 'Meeting notes' })).toHaveCount(0);
     for (const [i, [title, target]] of places.entries()) {
       const step = sam.page.getByRole('dialog', { name: title });
       await expect(step).toBeVisible();
@@ -80,11 +81,15 @@ test.describe('the welcome tour', () => {
     await expect(tour).toBeVisible({ timeout: 10_000 });
     await alice.page.getByRole('button', { name: 'Show me around' }).click();
 
-    // A phone's bar has no meeting notes, so there is one place fewer, and the
-    // card sits above the light rather than beside it.
+    // A phone keeps Drive and the account under More, so there are fewer places,
+    // and the card sits above the light rather than beside it.
     const bar = alice.page.getByRole('navigation', { name: 'Sections', exact: true });
+    const phoneMail = (await bar.getByRole('link', { name: /^Mail/ }).count()) > 0;
+    const first = alice.page.getByRole('dialog', { name: 'Activity' });
+    await expect(first).toContainText(`1 of ${phoneMail ? 5 : 4}`);
+    await first.getByRole('button', { name: 'Next' }).click();
     const step = alice.page.getByRole('dialog', { name: 'Chat' });
-    await expect(step).toContainText('1 of 5');
+    await expect(step).toContainText(`2 of ${phoneMail ? 5 : 4}`);
     await expect.poll(() => litOn(alice.page, bar.getByRole('link', { name: 'Chat' }))).toBe(true);
     const card = await step.locator('div.rounded-2xl').boundingBox();
     const tab = await bar.getByRole('link', { name: 'Chat' }).boundingBox();
@@ -97,7 +102,7 @@ test.describe('the welcome tour', () => {
     // Leaving saves in the background; wait for it to land.
     await expect.poll(() => sql(`SELECT tour_completed_at IS NOT NULL FROM users WHERE email = 'alice@e2e.test'`)).toBe('t');
 
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByRole('button', { name: 'Show the tour again' }).click();
     await expect(tour).toBeVisible({ timeout: 10_000 });
     await expect(alice.page.getByRole('dialog', { name: 'Hello, Alice' })).toBeVisible();

@@ -1,8 +1,9 @@
+import { Button, IconButton } from '@teamup/ui/button';
 import { useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, ChevronDown, ChevronUp, Lock, X } from 'lucide-react';
 import { tasksApi } from '@/shared/api/client';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { PresenceDot, presenceWords } from '@/features/presence/PresenceDot';
@@ -12,6 +13,7 @@ import { byName } from '@/shared/utils/peopleSearch';
 import { cn, formatDate, formatRelativeTime } from '@/shared/utils/cn';
 import { DANGER_TEXT, dayOf, dueLabel, endOfDueDay } from '../dueDate';
 import { blockedOnWords } from '../BlockedOnDialog';
+import { PRIORITY_TEXT } from '../PriorityIcon';
 import { DevelopmentValue, useDevelopment } from './Development';
 import { FollowersValue } from './Followers';
 import { LabelsValue } from './Labels';
@@ -26,7 +28,7 @@ import {
   PropertyRow,
   STATUSES,
   STATUS_LABEL,
-  StatusDot,
+  StatusMark,
   TASK_TYPES,
   TYPE_LABEL,
   type Priority,
@@ -56,6 +58,12 @@ export interface PropertiesProps {
   onExpandedChange?: (expanded: boolean) => void;
   /** The properties somebody changed since you last opened the task: status, assignee, due... */
   changed?: ReadonlySet<string>;
+  /**
+   * A phone's page: the status is a pill under the title, so the rows leave it
+   * out, and the facts are plain rows with lines between them, not a card.
+   * Folded, they show the assignee, priority, due date, labels and branch.
+   */
+  rows?: boolean;
 }
 
 /**
@@ -74,6 +82,7 @@ export function Properties({
   expanded = true,
   onExpandedChange,
   changed,
+  rows = false,
 }: PropertiesProps) {
   const lit = (which: string) => !!changed?.has(which);
   const mayChange = task.can?.edit !== false;
@@ -94,11 +103,11 @@ export function Properties({
   );
   const assignee = (
     <PropertyRow label="Assignee" testId="prop-assignee" key="assignee" changed={lit('assignee')}>
-      <AssigneeValue task={task} onChange={(assigneeId) => update({ assigneeId })} />
+      <AssigneeValue task={task} large={rows} onChange={(assigneeId) => update({ assigneeId })} />
     </PropertyRow>
   );
   const due = (
-    <PropertyRow label="Due date" testId="prop-due" key="due" changed={lit('due')}>
+    <PropertyRow label={rows ? 'Due' : 'Due date'} testId="prop-due" key="due" changed={lit('due')}>
       <DueValue dueDate={task.dueDate} status={task.status} mayChange={mayChange} saving={saving} onChange={(dueDate) => update({ dueDate })} />
     </PropertyRow>
   );
@@ -106,6 +115,7 @@ export function Properties({
   const rest: ReactNode[] = [
     <PropertyRow label="Priority" testId="prop-priority" key="priority" changed={lit('priority')}>
       <PriorityValue
+        words={rows}
         priority={task.priority}
         disabled={!mayChange}
         open={openPicker === 'priority'}
@@ -137,7 +147,7 @@ export function Properties({
     <PropertyRow label="Reporter" testId="prop-reporter" key="reporter">
       <PlainValue className="flex-wrap gap-x-2 gap-y-0">
         <span className="inline-flex min-w-0 items-center gap-2">
-          <PersonAvatar userId={task.reporterId} name={task.reporterName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+          <PersonAvatar userId={task.reporterId} name={task.reporterName} className="h-5 w-5" fallbackClassName="text-tiny" decorative />
           <span className="truncate">{task.reporterName || 'Someone'}</span>
         </span>
         <span className="text-xs text-muted-foreground" title={new Date(task.createdAt).toLocaleString()}>
@@ -166,6 +176,30 @@ export function Properties({
   }
   const hiddenCount = rest.length + second.length + third.length;
 
+  if (rows) {
+    const branch = third.find((n) => (n as { key?: string }).key === 'development');
+    const first = [assignee, ...rest.slice(0, 1), due, ...rest.slice(1), ...(branch ? [branch] : [])];
+    const others = [...second, ...third.filter((n) => n !== branch)];
+    return (
+      <section aria-label="Details" className="text-foreground [&>div>div>span:first-child]:text-sm [&>div>div]:mx-0 [&>div>div]:min-h-12 [&>div>div]:grid-cols-[6.75rem_minmax(0,1fr)] [&>div>div]:items-center [&>div>div]:rounded-none [&>div>div]:border-b [&>div>div]:border-border [&>div>div]:px-0 [&>div>div]:py-1.5 [&>div>div>span:first-child]:pt-0" data-testid="task-properties">
+        <div>{first}</div>
+        {!showFolded && <div>{others}</div>}
+        {foldable && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onExpandedChange?.(!expanded)}
+            aria-expanded={expanded}
+            className="-mx-2 mt-1 gap-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+          >
+            {expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+            {expanded ? 'Fewer details' : `All details (${others.length} more)`}
+          </Button>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Details" className="rounded-lg border border-border bg-card px-3 py-2 text-card-foreground" data-testid="task-properties">
       <div className="space-y-0.5">
@@ -187,15 +221,16 @@ export function Properties({
         </>
       )}
       {foldable && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => onExpandedChange?.(!expanded)}
           aria-expanded={expanded}
-          className="-mx-1 mt-1 flex h-8 w-[calc(100%+0.5rem)] items-center justify-center gap-1 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="-mx-1 mt-1 w-[calc(100%+0.5rem)] gap-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
         >
           {expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
           {expanded ? 'Fewer details' : `All details (${hiddenCount} more)`}
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -203,6 +238,73 @@ export function Properties({
 
 function Divider() {
   return <div className="-mx-3 my-1.5 h-px bg-border" aria-hidden="true" />;
+}
+
+/** How a status pill is tinted: its own colour, quiet, with the word in the strong shade. */
+const PILL_TONE: Record<Status, string> = {
+  todo: 'border-border bg-muted text-foreground',
+  in_progress: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
+  in_review: 'border-info/40 bg-info-subtle text-info-subtle-foreground',
+  blocked: 'border-destructive/40 bg-destructive-subtle text-destructive-subtle-foreground',
+  done: 'border-success/40 bg-success-subtle text-success-subtle-foreground',
+};
+
+/**
+ * The status as a pill under a phone page's title: the first thing somebody
+ * looks for, and changed with one tap.
+ */
+export function StatusPill({
+  task,
+  update,
+  onBlock,
+  open,
+  onOpenChange,
+  changed = false,
+}: {
+  task: TaskDetail;
+  update: (change: TaskChange) => void;
+  onBlock: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  changed?: boolean;
+}) {
+  const status = task.status as Status;
+  return (
+    <div data-testid="status-pill" data-changed={changed ? '' : undefined}>
+      <Select
+        value={status}
+        onValueChange={(v) => (v === 'blocked' && task.status !== 'blocked' ? onBlock() : update({ status: v as Status }))}
+        open={open}
+        onOpenChange={onOpenChange}
+        disabled={task.can?.edit === false}
+      >
+        <SelectTrigger
+          aria-label="Status"
+          {...shortcutHint('task.status', 'Change the status')}
+          className={cn(
+            'h-9 w-auto gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-semibold shadow-none disabled:opacity-100 [&>span]:!flex [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-80',
+            PILL_TONE[status]
+          )}
+        >
+          <span className="flex items-center gap-1.5">
+            <StatusMark status={status} className="text-current" />
+            {STATUS_LABEL[status]}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          {STATUSES.map((s) => (
+            <SelectItem key={s} value={s}>
+              <span className="flex items-center gap-2">
+                <StatusMark status={s} />
+                {STATUS_LABEL[s]}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {changed && <span className="sr-only">Status changed since you last looked</span>}
+    </div>
+  );
 }
 
 function StatusValue({
@@ -222,7 +324,7 @@ function StatusValue({
     <Select value={status} onValueChange={(v) => onChange(v as Status)} open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className={GHOST_VALUE} aria-label="Status" {...shortcutHint('task.status', 'Change the status')}>
         <span className="flex min-w-0 items-center gap-2">
-          <StatusDot status={status} />
+          <StatusMark status={status} />
           <span className="truncate">{STATUS_LABEL[status]}</span>
         </span>
       </SelectTrigger>
@@ -230,7 +332,7 @@ function StatusValue({
         {STATUSES.map((s) => (
           <SelectItem key={s} value={s}>
             <span className="flex items-center gap-2">
-              <StatusDot status={s} />
+              <StatusMark status={s} />
               {STATUS_LABEL[s]}
             </span>
           </SelectItem>
@@ -241,12 +343,15 @@ function StatusValue({
 }
 
 function PriorityValue({
+  words = false,
   priority,
   disabled,
   open,
   onOpenChange,
   onChange,
 }: {
+  /** The coloured word alone, as a phone's page draws it; the list still has the bars. */
+  words?: boolean;
   priority: Priority;
   disabled: boolean;
   open: boolean;
@@ -256,12 +361,12 @@ function PriorityValue({
   return (
     <Select value={priority} onValueChange={(v) => onChange(v as Priority)} open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger
-        className={cn(GHOST_VALUE, priority === 'urgent' && DANGER_TEXT)}
+        className={cn(GHOST_VALUE, words ? cn('font-semibold', PRIORITY_TEXT[priority]) : priority === 'urgent' && DANGER_TEXT)}
         aria-label="Priority"
         {...shortcutHint('task.priority', 'Change the priority')}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <PriorityMark priority={priority} />
+          {!words && <PriorityMark priority={priority} />}
           <span className="truncate">{PRIORITY_LABEL[priority]}</span>
         </span>
       </SelectTrigger>
@@ -296,7 +401,7 @@ function TypeValue({ type, disabled, onChange }: { type: TaskType; disabled: boo
   );
 }
 
-function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assigneeId: string) => void }) {
+function AssigneeValue({ task, onChange, large = false }: { task: TaskDetail; onChange: (assigneeId: string) => void; large?: boolean }) {
   // Only the people the org chart will actually accept. Offering everybody in
   // the organisation meant the picker could hand back a name the PATCH refuses.
   const { data } = useQuery({ queryKey: ['assignable-users'], queryFn: () => tasksApi.assignableUsers() });
@@ -311,7 +416,7 @@ function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assign
   const who = task.assigneeName ? (
     <span className="flex min-w-0 items-center gap-2" title={presence ? presenceWords(presence.status, presence.note, presence.until) : undefined}>
       <span className="relative inline-flex shrink-0">
-        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className="h-5 w-5" fallbackClassName="text-[9px]"/>
+        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className={large ? 'size-[1.625rem]' : 'h-5 w-5'} fallbackClassName="text-tiny" />
         {presence && <PresenceDot status={presence.status} note={presence.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card" />}
       </span>
       <span className="truncate" data-testid="task-assignee">{task.assigneeName}</span>
@@ -392,7 +497,7 @@ function DueValue({
       <Calendar className={cn('h-3.5 w-3.5 shrink-0', !label?.overdue && 'text-muted-foreground')} aria-hidden="true" />
       <span data-testid="due-date" className="whitespace-nowrap">{formatDate(dueDate)}</span>
       {label?.overdue && (
-        <span className="rounded bg-red-50 px-1.5 py-px text-[11px] font-medium dark:bg-red-950/40" data-testid="due-date-overdue">
+        <span className="rounded bg-destructive-subtle px-1.5 py-px text-caption font-medium" data-testid="due-date-overdue">
           Overdue
         </span>
       )}
@@ -409,31 +514,30 @@ function DueValue({
   return (
     <div className="relative flex min-w-0 items-center gap-0.5" data-shortcut="due">
       {dueDate ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           onClick={pick}
           disabled={saving}
-          className={cn(GHOST_VALUE, label?.overdue && DANGER_TEXT)}
+          className={cn(GHOST_VALUE, 'active:translate-y-0', label?.overdue && DANGER_TEXT)}
           {...shortcutHint('task.due', 'Change the due date')}
         >
           {shown}
-        </button>
+        </Button>
       ) : (
         <AddLink onClick={pick} disabled={saving} {...shortcutHint('task.due', 'Add a due date')}>
           Add due date
         </AddLink>
       )}
       {dueDate && (
-        <button
-          type="button"
-          aria-label="Remove due date"
-          title="Remove due date"
+        <IconButton
+          size="sm"
+          label="Remove due date"
           disabled={saving}
           onClick={() => onChange(null)}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+          className="size-6 shrink-0 text-muted-foreground opacity-60 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5"
         >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+          <X aria-hidden="true" />
+        </IconButton>
       )}
       <input
         ref={input}
@@ -472,14 +576,15 @@ function BlockedValue({ task, mayChange, onBlock }: { task: TaskDetail; mayChang
         </p>
       </div>
       {mayChange && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={onBlock}
-          className="mt-1 h-6 shrink-0 rounded px-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="mt-1 h-6 shrink-0 px-1.5 text-xs text-muted-foreground hover:text-foreground"
           aria-label="Change what it is blocked on"
         >
           Edit
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -487,3 +592,5 @@ function BlockedValue({ task, mayChange, onBlock }: { task: TaskDetail; mayChang
 
 /** The parts of the panel a folded view keeps: used to know where a key lands. */
 export const FOLDED_PROPERTIES: ShortcutProperty[] = ['status', 'assignee', 'due'];
+/** What a phone page's folded rows show: the pill has the status, the rows these. */
+export const FOLDED_ROWS: string[] = ['status', 'assignee', 'priority', 'due', 'labels', 'development'];

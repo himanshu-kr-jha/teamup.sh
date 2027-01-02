@@ -1,14 +1,14 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AtSign, LoaderCircle, Pencil, Plus, Trash, UsersRound, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { apiErrorMessage, apiFieldErrors } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { GRANT_LABEL, aliasPeopleProblem, cleanLocalPart, type GrantInput, type GrantRole } from '../shared';
 import {
@@ -110,7 +110,7 @@ function Row({ testid, children, actions }: { testid: string; children: ReactNod
   );
 }
 
-function IconButton({ label, onClick, children, text }: { label: string; onClick: () => void; children: ReactNode; text: string }) {
+function WordButton({ label, onClick, children, text }: { label: string; onClick: () => void; children: ReactNode; text: string }) {
   return (
     <Button size="sm" variant="outline" className="shrink-0" aria-label={label} title={label} onClick={onClick}>
       {children}
@@ -152,12 +152,12 @@ export function SharedInboxesCard() {
                 testid="shared-row"
                 actions={
                   <>
-                    <IconButton label={`Who can use ${s.name}`} text="Access" onClick={() => setDialog({ kind: 'grants', row: s })}>
+                    <WordButton label={`Who can use ${s.name}`} text="Access" onClick={() => setDialog({ kind: 'grants', row: s })}>
                       <UsersRound className="h-4 w-4" aria-hidden="true" />
-                    </IconButton>
-                    <IconButton label={`Edit ${s.name}`} text="Edit" onClick={() => setDialog({ kind: 'edit', row: s })}>
+                    </WordButton>
+                    <WordButton label={`Edit ${s.name}`} text="Edit" onClick={() => setDialog({ kind: 'edit', row: s })}>
                       <Pencil className="h-4 w-4" aria-hidden="true" />
-                    </IconButton>
+                    </WordButton>
                     <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${s.name}`} title={`Delete ${s.name}`} onClick={() => setDialog({ kind: 'delete', row: s })}>
                       <Trash className="h-4 w-4" aria-hidden="true" />
                     </Button>
@@ -405,15 +405,9 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
                       <option value="read">{GRANT_LABEL.read}</option>
                       <option value="reply">{GRANT_LABEL.reply}</option>
                     </select>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${nameOf(r)}`}
-                      title="Remove"
-                      onClick={() => setRows((now) => now.filter((x) => x.key !== r.key))}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                    <IconButton label={`Remove ${nameOf(r)}`} className="text-muted-foreground" onClick={() => setRows((now) => now.filter((x) => x.key !== r.key))}>
+                      <X aria-hidden="true" />
+                    </IconButton>
                   </li>
                 ))}
               </ul>
@@ -524,9 +518,9 @@ export function AliasesCard() {
                 testid="alias-row"
                 actions={
                   <>
-                    <IconButton label={`Edit ${a.address}`} text="Edit" onClick={() => setDialog({ kind: 'edit', row: a })}>
+                    <WordButton label={`Edit ${a.address}`} text="Edit" onClick={() => setDialog({ kind: 'edit', row: a })}>
                       <Pencil className="h-4 w-4" aria-hidden="true" />
-                    </IconButton>
+                    </WordButton>
                     <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${a.address}`} title={`Delete ${a.address}`} onClick={() => setDialog({ kind: 'delete', row: a })}>
                       <Trash className="h-4 w-4" aria-hidden="true" />
                     </Button>
@@ -614,11 +608,16 @@ function AliasDialog({ row, onClose }: { row: MailAlias | null; onClose: () => v
               <ul className="flex flex-wrap gap-2" aria-label="People on this alias">
                 {people.map((p) => (
                   <li key={p.id} data-testid="alias-person" className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted/50 py-1 pl-1 pr-1.5 text-sm">
-                    <UserAvatar name={nameOf(p)} src={dir.people.find((x) => x.id === p.id)?.avatarUrl} className="h-6 w-6 shrink-0" fallbackClassName="text-[10px]" decorative />
+                    <UserAvatar name={nameOf(p)} src={dir.people.find((x) => x.id === p.id)?.avatarUrl} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
                     <span className="min-w-0 truncate">{nameOf(p)}</span>
-                    <button type="button" aria-label={`Remove ${nameOf(p)}`} onClick={() => setPeople((now) => now.filter((x) => x.id !== p.id))} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <IconButton
+                      label={`Remove ${nameOf(p)}`}
+                      size="sm"
+                      className="size-6 rounded-full text-muted-foreground [&_svg]:size-3.5"
+                      onClick={() => setPeople((now) => now.filter((x) => x.id !== p.id))}
+                    >
+                      <X aria-hidden="true" />
+                    </IconButton>
                   </li>
                 ))}
               </ul>

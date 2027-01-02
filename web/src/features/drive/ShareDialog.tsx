@@ -1,15 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, LinkHorizontal, LoaderCircle, UsersRound, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Switch } from '@/shared/components/ui/switch';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Switch } from '@teamup/ui/switch';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { copyText } from '@/features/calls/copyLink';
 import { useBranding } from '@/features/branding/useBranding';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { indexBy, personFacts, search, teamFacts } from '@/shared/utils/peopleSearch';
 import { cn } from '@/shared/utils/cn';
 import {
@@ -292,15 +292,9 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
                         <option value="viewer">Viewer</option>
                         <option value="editor">Editor</option>
                       </select>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${r.name}`}
-                        title="Remove"
-                        onClick={() => remove(r.key)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      <IconButton label={`Remove ${r.name}`} title="Remove" onClick={() => remove(r.key)} className="text-muted-foreground">
+                        <X aria-hidden="true" />
+                      </IconButton>
                     </GrantLine>
                   ))}
                   {inherited.map((r) => (
@@ -347,7 +341,7 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
                   <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
                     {copied && (
                       <>
-                        <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                        <Check className="h-4 w-4 text-success" aria-hidden="true" />
                         Link copied.
                       </>
                     )}

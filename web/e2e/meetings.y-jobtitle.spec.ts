@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { memberAction } from './support/settings';
 
 // The owner's request of 17 November 2026: everybody says what they do at the
 // company, such as "AI/ML Engineer", and everyone in the organization sees it
@@ -12,9 +13,9 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
   try {
     // Alice says what she does.
     const alice = await as('alice');
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByLabel('Company role').fill('AI/ML Engineer');
-    await alice.page.getByRole('button', { name: 'Save Changes' }).click();
+    await alice.page.getByRole('button', { name: 'Save changes' }).click();
     await expect(alice.page.getByText('Your profile has been saved.').first()).toBeVisible();
     await alice.page.reload();
     await expect(alice.page.getByLabel('Company role')).toHaveValue('AI/ML Engineer');
@@ -22,7 +23,7 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
     // Olivia sees it among the members, and in a conversation with Alice.
     const olivia = await as('owner');
     const page = olivia.page;
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     const aliceRow = page.getByRole('list', { name: 'Members' }).getByRole('listitem').filter({ hasText: PEOPLE.alice.email });
     await expect(aliceRow.getByTestId('member-job-title')).toHaveText('AI/ML Engineer');
 
@@ -31,8 +32,8 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
     await expect(page.getByRole('heading', { level: 2, name: PEOPLE.alice.name }).locator('xpath=../p')).toContainText('AI/ML Engineer');
 
     // An administrator sets Pat's.
-    await page.goto('/organization');
-    await page.getByRole('button', { name: `Edit ${PEOPLE.pat.name}`, exact: true }).click();
+    await page.goto('/organization?tab=members');
+    await memberAction(page, PEOPLE.pat.name, 'Edit');
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Company role').fill('Site Reliability Engineer');
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -54,7 +55,7 @@ test('the member list is searched by what is written about people, and narrowed 
   await owner.patch(`/users/${idOf('alice')}`, { jobTitle: 'AI/ML Engineer' });
   try {
     const { page } = await as('owner');
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     const list = page.getByRole('list', { name: 'Members' });
     const row = (who: keyof typeof PEOPLE) => list.getByRole('listitem').filter({ hasText: PEOPLE[who].email });
     await expect(row('alice')).toBeVisible();
@@ -76,7 +77,7 @@ test('the member list is searched by what is written about people, and narrowed 
     await expect(row('alice')).toBeHidden();
 
     await search.fill('nobody-is-called-this');
-    await expect(page.getByText('No one matches “nobody-is-called-this”.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No one matches “nobody-is-called-this”' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear the search' }).click();
     await expect(search).toHaveValue('');
     await expect(row('alice')).toBeVisible();

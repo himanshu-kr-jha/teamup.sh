@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { PEOPLE } from './support/people';
+import { expectSection } from './support/settings';
 
 /**
  * Addresses the app does not have. /admin, the Organization screen's old name,
@@ -10,8 +11,8 @@ test('the old /admin address opens Organization, keeping the tab it asked for', 
   const { page } = await as('owner');
   await page.goto('/admin?tab=roles');
   await expect(page).toHaveURL(/\/organization\?tab=roles$/);
-  await expect(page.getByRole('heading', { name: 'Organization', level: 1 })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Roles' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Roles', level: 1 })).toBeVisible();
+  await expectSection(page, 'Roles');
 
   // Somebody who may not administer still ends up somewhere, not on a blank page.
   const alice = await as('alice');
@@ -24,8 +25,8 @@ test('an unknown address says so inside the app, with a way home, also on a phon
   await page.goto('/no/such/page-anywhere-in-teamup');
   await expect(page.getByRole('heading', { name: 'Page not found', level: 1 })).toBeVisible();
   await expect(page.getByText('/no/such/page-anywhere-in-teamup')).toBeVisible();
-  // The app's own frame is there: the header and the sections along the bottom.
-  await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible();
+  // The app's own frame is there: the bar across the top and the tabs along the bottom.
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Home' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Sections', exact: true })).toBeVisible();
   expect((await layoutProblems(page, { phone: true })).problems).toEqual([]);
 

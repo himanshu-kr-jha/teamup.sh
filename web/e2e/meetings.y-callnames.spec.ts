@@ -36,7 +36,7 @@ test.describe('what a call is called', () => {
     await pat.page.goto('/chat');
 
     await olivia.page.goto(`/chat/${room.id}`);
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
 
     // The ring says who is calling, and what Pat calls the call: never Pat's own name.
     const ring = pat.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
@@ -53,7 +53,7 @@ test.describe('what a call is called', () => {
     await ring.getByRole('button', { name: 'Answer' }).click();
     await expect(leave(pat.page)).toBeVisible({ timeout: 30_000 });
     await expect(callName(pat.page)).toHaveText(`Call with ${PEOPLE.owner.name}`, { timeout: 20_000 });
-    await expect(heading(pat.page)).toContainText('In a call · 2', { timeout: 20_000 });
+    await expect(heading(pat.page)).toHaveAttribute('data-people', '2', { timeout: 20_000 });
     await expect(pat.page).toHaveTitle(`Call with ${PEOPLE.owner.name} - TeamUp`);
     for (const line of await heading(pat.page).locator('span').all()) {
       expect(await whole(line), `"${await line.textContent()}" is shown whole at 375px`).toBe(true);
@@ -96,7 +96,7 @@ test.describe('what a call is called', () => {
     // And so do the calls lists afterwards, for both of them.
     for (const page of [olivia.page, pat.page]) {
       await page.goto('/calls');
-      await expect(page.getByRole('heading', { name: renamed, level: 3 })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('call-name').filter({ hasText: renamed })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText('Untitled Call')).toHaveCount(0);
     }
     await owner.dispose();
@@ -113,7 +113,7 @@ test.describe('what a call is called', () => {
     await alice.page.goto('/chat');
 
     await olivia.page.goto(`/chat/${channel.id}`);
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(callName(olivia.page)).toHaveText(`#${name} call`, { timeout: 20_000 });
 
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
@@ -126,7 +126,7 @@ test.describe('what a call is called', () => {
     await leave(alice.page).click();
     await leave(olivia.page).click();
     await alice.page.goto('/calls');
-    await expect(alice.page.getByRole('heading', { name: `#${name} call`, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(alice.page.getByTestId('call-name').filter({ hasText: `#${name} call` }).first()).toBeVisible({ timeout: 15_000 });
     await owner.dispose();
   });
 
@@ -152,10 +152,10 @@ test.describe('what a call is called', () => {
       await alice.page.screenshot({ path: `${SHOTS}/ring-group-desktop-dark.png` });
       await ring.getByRole('button', { name: 'Decline' }).click();
       await expect(ring).toBeHidden();
-      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(alice.page.getByTestId('call-name').filter({ hasText: aliceSees }).first()).toBeVisible({ timeout: 15_000 });
       // Searching for a person finds the calls named after them.
       await alice.page.getByPlaceholder(/Search/).first().fill('Max Man');
-      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible();
+      await expect(alice.page.getByTestId('call-name').filter({ hasText: aliceSees }).first()).toBeVisible();
       await alice.page.screenshot({ path: `${SHOTS}/calls-list-desktop-dark.png` });
 
       // A name of the longest kind, on a phone and in the corner window.
@@ -165,7 +165,9 @@ test.describe('what a call is called', () => {
         timeout: 20_000,
       });
       const long = `Quarterly planning with the platform, sales and design teams about the roadmap for next year ${Date.now() % 1000}`.slice(0, 120);
-      await olivia.page.getByRole('button', { name: 'More call options' }).click();
+      // On a phone the options are under More (PhoneCall board).
+      await olivia.page.getByRole('button', { name: 'More call controls' }).click();
+      await olivia.page.getByTestId('call-more-sheet').getByRole('button', { name: 'More call options' }).click();
       await olivia.page.getByRole('menuitem', { name: 'Rename the call' }).click();
       const dialog = olivia.page.getByRole('dialog', { name: 'Rename the call' });
       await dialog.getByLabel('Name').fill(long);
@@ -193,7 +195,7 @@ test.describe('what a call is called', () => {
       // The same in the dark, on a laptop's corner window.
       const oliviaLaptop = await as('owner', { theme: 'dark' });
       await oliviaLaptop.page.goto('/calls');
-      await expect(oliviaLaptop.page.getByRole('heading', { name: long, level: 3 })).toBeVisible({ timeout: 15_000 });
+      await expect(oliviaLaptop.page.getByTestId('call-name').filter({ hasText: long })).toBeVisible({ timeout: 15_000 });
       await oliviaLaptop.page.screenshot({ path: `${SHOTS}/long-calls-list-desktop-dark.png` });
 
       await corner.getByRole('button', { name: 'Leave the call' }).click();
@@ -223,11 +225,11 @@ test.describe('a guest in the call sees it renamed', () => {
     await guest.page.goto(link.directPath);
     await guest.page.getByLabel('Your name').fill('Gail Guest');
     await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
-    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByText(call.displayTitle ?? call.title, { exact: false }).first()).toBeVisible();
     return { owner, call, olivia, guest };
   }
-  const guestBarName = (page: Page) => page.locator('div.h-12 span.truncate').first();
+  const guestBarName = (page: Page) => page.getByTestId('call-heading');
 
   test('a guest in the call sees it renamed at once', async ({ as }) => {
     test.setTimeout(120_000);
@@ -258,7 +260,7 @@ test.describe('a guest in the call sees it renamed', () => {
       // The rename can show before LiveKit has finished reconnecting, and that notice then
       // came after the filter below, while the test ended (CI, 24 December). The guest
       // leaves first, so that nothing is still reconnecting once the filter has run.
-      await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await guest.page.getByRole('button', { name: 'Leave the call' }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
       // A reconnect still in flight as the guest leaves can fail a moment later, after
       // the filter below had already run (29 December, a busy machine): it settles first.

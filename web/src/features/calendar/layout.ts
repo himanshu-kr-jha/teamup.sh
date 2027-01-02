@@ -560,3 +560,48 @@ export function timelineSpans(items: AvailabilityPerson['items'], from: Date, to
   }
   return spans;
 }
+
+/**
+ * The title over the grid, as the boards write it: "Dec 28 – Jan 3", "Sat, Jan 2",
+ * "March". The year only when the range is wholly in another year than today's.
+ */
+export function rangeTitle(days: Date[], view: CalendarView, anchor: Date, now: Date = new Date()): string {
+  const year = now.getFullYear();
+  if (view === 'month') return anchor.getFullYear() === year ? format(anchor, 'MMMM') : format(anchor, 'MMMM yyyy');
+  const first = days[0] ?? anchor;
+  const last = days[days.length - 1] ?? anchor;
+  const otherYear = first.getFullYear() !== year && last.getFullYear() !== year;
+  const tail = otherYear ? `, ${format(last, 'yyyy')}` : '';
+  if (days.length <= 1) return `${format(first, 'EEE, MMM d')}${tail}`;
+  if (first.getMonth() === last.getMonth()) return `${format(first, 'MMM d')} – ${format(last, 'd')}${tail}`;
+  return `${format(first, 'MMM d')} – ${format(last, 'MMM d')}${tail}`;
+}
+
+/** "11:00 – 12:00", "1:00 – 3:00": the times on a block, short as on the boards. */
+export function shortRange(start: Date | string, end: Date | string): string {
+  return `${format(new Date(start), 'h:mm')} – ${format(new Date(end), 'h:mm')}`;
+}
+
+/** The layers the left column shows or hides, each with its own colour. */
+export type CalendarLayer = 'meetings' | 'focus' | 'entries' | 'google' | 'tasks' | 'leave';
+export const CALENDAR_LAYERS: { id: CalendarLayer; label: string }[] = [
+  { id: 'meetings', label: 'Meetings' },
+  { id: 'focus', label: 'Focus time' },
+  { id: 'entries', label: 'Entries' },
+  { id: 'google', label: 'Google Calendar' },
+  { id: 'tasks', label: 'Tasks due' },
+  { id: 'leave', label: 'Leave and holidays' },
+];
+
+/** Which layer a thing on the grid belongs to. Open time is for meetings. */
+export function layerOf(item: CalendarItem): CalendarLayer {
+  if (item.kind === 'focus') return 'focus';
+  if (item.kind === 'entry') return 'entries';
+  if (item.source === 'google') return 'google';
+  return 'meetings';
+}
+
+/** Where the now line crosses a week or day, in minutes, when today is on it. */
+export function weekNowLine(days: Date[], now: Date): number | null {
+  return days.some((day) => isSameDay(day, now)) ? minuteOfDay(now) : null;
+}

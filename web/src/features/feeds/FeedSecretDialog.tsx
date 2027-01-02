@@ -7,10 +7,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
+import { useToast } from '@teamup/ui/use-toast';
 import {
   curlSnippet,
   gitlabSteps,
@@ -52,7 +52,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         }
       }}
     >
-      {copied ? <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+      {copied ? <Check className="mr-1.5 h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
       {copied ? 'Copied' : 'Copy'}
     </Button>
   );

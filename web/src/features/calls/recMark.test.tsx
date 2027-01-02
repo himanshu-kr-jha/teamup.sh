@@ -22,13 +22,13 @@ describe('the REC mark', () => {
     expect(root.className).toMatch(/-translate-x-1\/2/);
     expect(root.className).toMatch(/\btop-2\b/);
     expect(root.className).toMatch(/pointer-events-none/);
-    expect(root.className).toMatch(/bg-red-600/);
+    expect(root.className).toMatch(/bg-destructive\b/);
   });
 
   it('is in the title bar where there is room', () => {
     const root = mark(false);
     expect(root.textContent).toBe('REC');
     expect(root.className).not.toMatch(/\babsolute\b/);
-    expect(root.className).toMatch(/bg-red-600/);
+    expect(root.className).toMatch(/bg-destructive\b/);
   });
 });

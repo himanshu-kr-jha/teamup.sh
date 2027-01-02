@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, localDay, openTasks } from './support/fixtures';
+import { openAvailability } from './support/frame';
 import { apiAs, idOf } from './support/meetings';
 import { TASKS } from './support/people';
 
@@ -58,7 +59,7 @@ test.describe('presence on task assignees', () => {
     const pat = await as('pat');
     const note = `Heads down on the pipeline ${Date.now() % 10_000}`;
     await pat.page.goto('/chat');
-    await pat.page.getByRole('button', { name: 'Set your availability' }).click();
+    await openAvailability(pat.page);
     const dialog = pat.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /^Busy/ }).click();
     await dialog.getByLabel(/^Note/).fill(note);
@@ -111,6 +112,11 @@ test.describe('presence on task assignees', () => {
         // Presence reads only (the whole organization, or the people shown): the app
         // also PUTs the time zone once per page load, by design.
         const path = new URL(r.url()).pathname;
+        // Only the board's own reads. The chat page also reads the people in its
+        // conversation list, and on a slow machine that read went out after the
+        // wait below, so it was counted with the board's and its people looked read twice.
+        const from = r.headers()['referer'] ?? '';
+        if (!from || new URL(from).pathname !== '/tasks') return;
         if (r.method() === 'GET' && path === '/api/presence/availability') roster++;
         if (path === '/api/presence/availability/lookup') {
           roster++;
@@ -123,8 +129,11 @@ test.describe('presence on task assignees', () => {
       // header, looks like a second read of the same person.
       const chatRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/presence/availability/lookup');
       await page.goto('/chat');
-      await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Your account' })).toBeVisible();
       await chatRead;
+      // The chat page can read a second time as its conversation list settles
+      // (seen on msi: a lookup 0.5 s after the first); let it finish first.
+      await page.waitForLoadState('networkidle');
       roster = 0;
       asked = [];
       await openBoard(page);
@@ -164,9 +173,9 @@ test.describe('presence on task assignees', () => {
       const ring = await dot.evaluate((el) => getComputedStyle(el).boxShadow);
       expect(ring, 'a ring separates the dot from the card').not.toBe('none');
 
-      // The dot does not grow the footer: the same footer, measured with the dot and without it.
-      // (A card with nobody on it is no baseline: the avatar alone is taller than its date.)
-      const footerHeight = () => card.getByTestId('task-footer').first().evaluate((el) => el.getBoundingClientRect().height);
+      // The dot does not grow the row: the same row, measured with the dot and without it.
+      // (A row with nobody on it is no baseline: the avatar alone is taller than its date.)
+      const footerHeight = () => card.evaluate((el) => el.getBoundingClientRect().height);
       const withDot = await footerHeight();
       const dotNode = (await dot.elementHandle())!; // a hidden dot leaves the role query, so keep the node
       await dotNode.evaluate((el) => ((el as HTMLElement).style.display = 'none'));

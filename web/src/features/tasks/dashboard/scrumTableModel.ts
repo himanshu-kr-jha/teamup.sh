@@ -253,13 +253,13 @@ export function cellStatus(c: Pick<ScrumCell, 'status'>): CellStatus {
     case 'blocked':
       return { label: 'Blocked', danger: true };
     case 'in_progress':
-      return { label: 'In Progress', danger: false };
+      return { label: 'In progress', danger: false };
     case 'in_review':
-      return { label: 'In Review', danger: false };
+      return { label: 'In review', danger: false };
     case 'done':
       return { label: 'Done', danger: false };
     default:
-      return { label: 'To Do', danger: false };
+      return { label: 'To do', danger: false };
   }
 }
 

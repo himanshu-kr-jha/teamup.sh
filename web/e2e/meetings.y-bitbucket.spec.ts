@@ -2,6 +2,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE } from './support/people';
 import { ACCOUNTS, fakeBitbucket, sendBitbucket } from './support/bitbucket';
+import { sectionLink } from './support/settings';
 
 // Reported: some of Cognecto's code is on Bitbucket, which TeamUp knew nothing of.
 test('Bitbucket: connected by the workspace owner, then pull requests move tasks and reach reviewers', async ({ as, request }) => {
@@ -14,7 +15,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await sectionLink(page, 'Integrations').click();
     await page.getByLabel('1. Your workspace').fill('cognecto');
     await expect(page.getByRole('button', { name: 'Copy callback URL' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Add consumer/ })).toHaveAttribute('href', /bitbucket\.org\/cognecto\/workspace\/settings\/oauth-consumers\/new/);
@@ -28,7 +29,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     expect(bitbucket.hook()?.url).toMatch(/\/api\/integrations\/bitbucket\/hook\/[0-9a-f]+$/);
 
     // Cortex is on Bitbucket.
-    await page.getByRole('tab', { name: 'Projects' }).click();
+    await sectionLink(page, 'Projects').click();
     await page.getByRole('button', { name: 'New project' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(`Cortex ${key}`);
@@ -36,7 +37,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(dialog).toBeHidden();
     const card = page.locator('li', { has: page.getByRole('heading', { name: new RegExp(`Cortex ${key}`) }) });
-    await card.getByRole('button', { name: 'Repositories' }).click();
+    await card.getByRole('button', { name: /^Repositories of / }).click();
     await page.getByRole('dialog').getByRole('checkbox', { name: /cognecto\/cortex/ }).check();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(card.getByRole('link', { name: 'cognecto/cortex' })).toBeVisible();
@@ -45,7 +46,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     for (const [person, code] of [['alice', 'alice-code'], ['sam', 'sam-code']] as const) {
       bitbucket.signInAs(code);
       const s = await as(person);
-      await s.page.goto('/settings');
+      await s.page.goto('/settings?tab=profile');
       await s.page.getByRole('button', { name: 'Link Bitbucket' }).click();
       await expect(s.page.getByText(`Linked as @${ACCOUNTS[code].nickname}`)).toBeVisible({ timeout: 20_000 });
       if (person === 'alice') await s.page.screenshot({ path: 'test-results/bitbucket-linked.png' });
@@ -91,7 +92,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
 
     // Disconnecting takes the webhook off the workspace.
     await page.goto('/organization?tab=integrations');
-    const bbCard = page.locator('div.rounded-lg', { has: page.getByText('Bitbucket', { exact: true }) }).last();
+    const bbCard = page.locator('[data-slot="card"]', { has: page.getByText('Bitbucket', { exact: true }) }).last();
     await bbCard.getByRole('button', { name: 'Disconnect' }).click();
     await bbCard.getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.getByText('Bitbucket disconnected', { exact: false }).first()).toBeVisible();

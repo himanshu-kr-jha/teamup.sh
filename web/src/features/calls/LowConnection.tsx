@@ -12,9 +12,9 @@ import {
   type TrackPublication,
 } from 'livekit-client';
 import { AudioLines } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenuCheckboxItem } from '@/shared/components/ui/dropdown-menu';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenuCheckboxItem } from '@teamup/ui/dropdown-menu';
+import { useToast } from '@teamup/ui/use-toast';
 import { tabStorage } from './handProofStore';
 import {
   STILL_WEAK_TEXT,
@@ -420,16 +420,16 @@ export function LowConnectionBanner({ hidden = false }: { hidden?: boolean }) {
         role="status"
         data-testid="low-connection-banner"
         data-reason={low.reason}
-        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-amber-300/60 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100"
+        className="mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2.5 text-sm text-warning-subtle-foreground sm:mx-5"
       >
-        <Icon className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <p className="min-w-0 flex-1 basis-56 leading-snug">
           {bannerText(low.reason, { cameraWasOn: low.cameraWasOn, secondCamera: low.secondCamera, device: low.device })}
         </p>
         <Button
           size="sm"
           variant="outline"
-          className="h-8 shrink-0 border-amber-400/70 bg-transparent text-amber-950 hover:bg-amber-100 dark:border-amber-300/40 dark:text-amber-100 dark:hover:bg-amber-300/15"
+          className="h-8 shrink-0 border-warning/50 bg-transparent text-warning-subtle-foreground shadow-none hover:bg-warning/10 hover:text-warning-subtle-foreground"
           onClick={() => (low.reason === 'audioOnly' ? low.setAudioOnly(false) : low.videoAnyway())}
         >
           {low.reason === 'audioOnly' ? 'Turn audio only off' : 'Turn video back on anyway'}
@@ -442,17 +442,13 @@ export function LowConnectionBanner({ hidden = false }: { hidden?: boolean }) {
       <div
         role="status"
         data-testid="low-connection-note"
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+        className="mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-3 py-1.5 text-xs text-muted-foreground sm:mx-5"
       >
         <WeakSignal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <p className="min-w-0 flex-1">{STILL_WEAK_TEXT}</p>
-        <button
-          type="button"
-          className="shrink-0 rounded font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={low.pauseAgain}
-        >
+        <Button type="button" variant="link" className="shrink-0 text-xs text-foreground" onClick={low.pauseAgain}>
           Pause video again
-        </button>
+        </Button>
       </div>
     );
   }
@@ -471,7 +467,7 @@ export function CompactLowConnectionMark() {
       aria-label={text}
       title={text}
       data-testid="low-connection-mark"
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-amber-600 dark:text-amber-300"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-warning"
     >
       <Icon className="h-4 w-4" aria-hidden="true" />
     </span>
@@ -518,7 +514,7 @@ export function TileNote({ text, reason, compact }: { text: string; reason: Paus
       <span
         data-testid="tile-pause-note"
         title={text}
-        className="mt-2 max-w-[90%] truncate rounded-full bg-black/55 px-2.5 py-1 text-center text-xs font-medium text-white/90 ring-1 ring-white/10"
+        className="mt-2 max-w-[90%] truncate rounded-full bg-background/80 px-2.5 py-1 text-center text-xs font-medium text-foreground ring-1 ring-border/60"
       >
         {text}
       </span>
@@ -531,13 +527,13 @@ export function TileNote({ text, reason, compact }: { text: string; reason: Paus
         role="img"
         aria-label={text}
         title={text}
-        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-amber-300 ring-1 ring-white/10 [@container(min-height:8rem)]:hidden"
+        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-background/80 text-warning ring-1 ring-border/60 [@container(min-height:8rem)]:hidden"
       >
         <Icon className="h-3 w-3" />
       </span>
       <span
         aria-hidden="true"
-        className="mt-1 hidden max-w-[90%] truncate rounded-full bg-black/55 px-2 py-0.5 text-center text-[11px] font-medium text-white/90 ring-1 ring-white/10 [@container(min-height:8rem)]:block"
+        className="mt-1 hidden max-w-[90%] truncate rounded-full bg-background/80 px-2 py-0.5 text-center text-caption font-medium text-foreground ring-1 ring-border/60 [@container(min-height:8rem)]:block"
       >
         {text}
       </span>

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { IS_MAC, comboKeys, parseCombo } from '@/shared/shortcuts/keys';
 import { MOD_NAME, SECTIONS, SHORTCUTS, type ShortcutInfo, type ShortcutSection } from '@/shared/shortcuts/catalogue';
 import { useSingleKeys } from '@/shared/shortcuts/preference';

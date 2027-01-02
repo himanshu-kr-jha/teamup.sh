@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf, iso, openOnCalendar, sql } from './support/meetings';
+import { apiAs, idOf, iso, openOnCalendar, sql, callRow } from './support/meetings';
 
 // A meeting nobody started is missed once its time is up, and not before.
 
@@ -23,8 +23,7 @@ async function meeting(title: string, startOffset: number, endOffset: number) {
   return id;
 }
 
-const cardOf = (page: Page, title: string) =>
-  page.locator('div.rounded-lg', { has: page.getByRole('heading', { name: title, exact: true }) }).last();
+const cardOf = (page: Page, title: string) => callRow(page, title).last();
 
 test.describe('a meeting nobody started', () => {
   test('is missed once its end has passed: no Join anywhere, and it cannot be opened', async ({ as }) => {
@@ -36,8 +35,9 @@ test.describe('a meeting nobody started', () => {
     await page.goto('/calls');
     const card = cardOf(page, title);
     await expect(card.getByTestId('call-status')).toHaveText('Missed');
-    await expect(card.getByRole('button', { name: 'Join' })).toHaveCount(0);
-    await expect(card.getByText(/^Was due .* at .*, nobody joined$/)).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
+    // Its time line says so, in red, as on the Past calls board.
+    await expect(card.getByText(/^Today .* · missed$/)).toBeVisible();
 
     // The Scheduled filter is for what is still to come; Missed finds it.
     await page.getByRole('combobox', { name: 'Filter calls by status' }).selectOption('scheduled');
@@ -88,6 +88,6 @@ test.describe('a meeting nobody started', () => {
     await page.goto('/calls');
     const card = cardOf(page, title);
     await expect(card.getByTestId('call-status')).toHaveText('scheduled');
-    await expect(card.getByRole('button', { name: 'Join' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
   });
 });

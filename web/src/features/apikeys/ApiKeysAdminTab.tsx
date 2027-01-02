@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Switch } from '@/shared/components/ui/switch';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Switch } from '@teamup/ui/switch';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { apiKeysApi, type ApiKey, type KeySettings } from './api';
 import { KeyList } from './KeyList';
 

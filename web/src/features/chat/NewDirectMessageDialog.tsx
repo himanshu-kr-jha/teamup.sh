@@ -6,10 +6,10 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { channelsApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { usePeopleDirectory } from '@/shared/components/search/directory';

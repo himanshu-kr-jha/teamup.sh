@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { CalendarClock, Clock, FileText, LoaderCircle, Mic, MicOff, Repeat, UserRound, Users, Video, VideoOff } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { guestApi, type GuestMeeting } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -194,11 +194,11 @@ export function GuestPreJoin({
 
       {/* Your camera, as the others will see it, and your microphone's level. */}
       <section aria-label="Your camera and microphone" className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-        <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-slate-900 shadow-sm ring-1 ring-border">
+        <div className="dark relative aspect-video w-full overflow-hidden rounded-2xl bg-secondary text-foreground shadow-raised ring-1 ring-border">
           {preview.track ? (
             <PreviewVideo track={preview.track} />
           ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-slate-200">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-muted-foreground">
               {camera ? (
                 <>
                   <LoaderCircle className="h-7 w-7 animate-spin" aria-hidden="true" />
@@ -210,12 +210,12 @@ export function GuestPreJoin({
                     <UserAvatar
                       name={saved?.name ?? name}
                       className="h-16 w-16 sm:h-20 sm:w-20"
-                      fallbackClassName="bg-slate-700 text-lg text-white sm:text-xl"
+                      fallbackClassName="bg-primary-subtle text-lg text-primary-subtle-foreground sm:text-xl"
                       decorative
                     />
                   ) : (
-                    <span className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-700 sm:h-20 sm:w-20" aria-hidden="true">
-                      <UserRound className="h-8 w-8 text-slate-300 sm:h-9 sm:w-9" />
+                    <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-subtle sm:h-20 sm:w-20" aria-hidden="true">
+                      <UserRound className="h-8 w-8 text-primary-subtle-foreground sm:h-9 sm:w-9" />
                     </span>
                   )}
                   <p className="text-sm">Your camera is off</p>
@@ -223,13 +223,13 @@ export function GuestPreJoin({
               )}
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/60 to-transparent px-3 pb-3 pt-8">
-            <button type="button" onClick={toggleMic} aria-label={micLabel} title={micLabel} aria-pressed={mic} className={previewButtonClass(false, !mic)}>
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 px-3 pb-3 pt-8">
+            <Button type="button" variant="ghost" onClick={toggleMic} aria-label={micLabel} title={micLabel} aria-pressed={mic} className={previewButtonClass(false, !mic)}>
               {mic ? <Mic className="h-5 w-5" aria-hidden="true" /> : <MicOff className="h-5 w-5" aria-hidden="true" />}
-            </button>
-            <button type="button" onClick={toggleCamera} aria-label={camLabel} title={camLabel} aria-pressed={camera} className={previewButtonClass(false, !camera)}>
+            </Button>
+            <Button type="button" variant="ghost" onClick={toggleCamera} aria-label={camLabel} title={camLabel} aria-pressed={camera} className={previewButtonClass(false, !camera)}>
               {camera ? <Video className="h-5 w-5" aria-hidden="true" /> : <VideoOff className="h-5 w-5" aria-hidden="true" />}
-            </button>
+            </Button>
             <BackgroundPicker variant="preview" />
           </div>
         </div>
@@ -260,9 +260,10 @@ export function GuestPreJoin({
         {saved ? (
           <p className="text-sm" data-testid="guest-rejoin">
             You joined from this browser as <span className="font-medium">{saved.name}</span>.{' '}
-            <button
+            <Button
               type="button"
-              className="text-primary underline underline-offset-2"
+              variant="link"
+              className="underline"
               onClick={() => {
                 saveJoin(token, null);
                 setSaved(null);
@@ -270,7 +271,7 @@ export function GuestPreJoin({
               }}
             >
               Not you?
-            </button>
+            </Button>
           </p>
         ) : (
           <>
@@ -378,16 +379,16 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
           className={cn(
             'mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium tabular-nums',
             status.tone === 'open' || status.tone === 'now'
-              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+              ? 'bg-success-subtle text-success-subtle-foreground'
               : status.tone === 'late'
-                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                : 'bg-primary/10 text-primary'
+                ? 'bg-warning-subtle text-warning-subtle-foreground'
+                : 'bg-primary-subtle text-primary-subtle-foreground'
           )}
         >
           {status.tone === 'open' || status.tone === 'now' ? (
             <span className="relative flex h-2 w-2" aria-hidden="true">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
             </span>
           ) : (
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -425,7 +426,7 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
         {meeting.organizer && (
           <Row icon={UserRound} label="Organizer" faces>
             <span className="flex items-center gap-2">
-              <UserAvatar name={meeting.organizer} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+              <UserAvatar name={meeting.organizer} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
               <span className="font-medium">{meeting.organizer}</span>
             </span>
           </Row>
@@ -519,10 +520,10 @@ function Faces({ names }: { names: string[] }) {
   return (
     <span className="flex shrink-0 -space-x-1" aria-hidden="true">
       {faces.map((n, i) => (
-        <UserAvatar key={`${n}-${i}`} name={n} className="h-7 w-7 ring-2 ring-background" fallbackClassName="text-[10px]" decorative />
+        <UserAvatar key={`${n}-${i}`} name={n} className="h-7 w-7 ring-2 ring-background" fallbackClassName="text-tiny" decorative />
       ))}
       {rest > 0 && (
-        <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-[11px] font-medium text-muted-foreground ring-2 ring-background">
+        <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-caption font-medium text-muted-foreground ring-2 ring-background">
           +{rest}
         </span>
       )}

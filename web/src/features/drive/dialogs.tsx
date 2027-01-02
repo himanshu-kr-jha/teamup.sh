@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronRight, Folder, LoaderCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -10,9 +10,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+} from '@teamup/ui/dialog';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { driveApi, refreshDrive, useFolder, type DriveItem } from './api';
 import { nameProblem } from './drive';
@@ -203,9 +203,9 @@ export function MoveDialog({
                         {crumb.name}
                       </span>
                     ) : (
-                      <button type="button" className="break-anywhere text-primary hover:underline" onClick={() => setAt(crumb.id)}>
+                      <Button type="button" variant="link" className="break-anywhere whitespace-normal text-left font-normal" onClick={() => setAt(crumb.id)}>
                         {crumb.name}
-                      </button>
+                      </Button>
                     )}
                   </span>
                 );
@@ -223,14 +223,15 @@ export function MoveDialog({
             {data && folders.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">No folders in here.</li>}
             {folders.map((f) => (
               <li key={f.id}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setAt(f.id)}
-                  className="flex min-h-10 w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
+                  className="h-auto min-h-11 w-full min-w-0 justify-start rounded-none px-3 py-2 text-left font-normal"
                 >
-                  <Folder className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Folder className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

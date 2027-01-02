@@ -84,8 +84,8 @@ export interface BucketSection {
 /** One person's tasks under the spec's headings, in the order the tiles read. */
 export function bucketSections(buckets: TaskBuckets): BucketSection[] {
   const all: BucketSection[] = [
-    { key: 'pending', label: 'To Do', tasks: orderTasks(buckets.pending) },
-    { key: 'ongoing', label: 'In Progress', tasks: orderTasks(buckets.ongoing) },
+    { key: 'pending', label: 'To do', tasks: orderTasks(buckets.pending) },
+    { key: 'ongoing', label: 'In progress', tasks: orderTasks(buckets.ongoing) },
     { key: 'blocked', label: 'Blocked', tasks: orderTasks(buckets.blocked) },
     { key: 'overdue', label: 'Overdue', tasks: orderTasks(buckets.overdue) },
     // Somebody else's task they are on, so it stays apart from their own work.
@@ -156,9 +156,9 @@ export function scrumLabel(scrum: { teamName: string | null; scope: 'team' | 'or
 
 /** Completed means something different per scope, so the tile has to say which. */
 export function completedCaption(scope: DashboardScope, lastScrumAt: string | null): string {
-  if (scope === 'self') return 'Done counts the last 7 days. In Progress includes In Review.';
-  if (!lastScrumAt) return 'Done counts the last 7 days, as no scrum has been saved yet. In Progress includes In Review.';
-  return `Done counts work since the last scrum on ${formatDate(lastScrumAt)}. In Progress includes In Review.`;
+  if (scope === 'self') return 'Done counts the last 7 days. In progress includes In review.';
+  if (!lastScrumAt) return 'Done counts the last 7 days, as no scrum has been saved yet. In progress includes In review.';
+  return `Done counts work since the last scrum on ${formatDate(lastScrumAt)}. In progress includes In review.`;
 }
 
-export { hiddenSides } from '@/shared/utils/hiddenSides';
+export { hiddenSides } from '@teamup/ui/hidden-sides';

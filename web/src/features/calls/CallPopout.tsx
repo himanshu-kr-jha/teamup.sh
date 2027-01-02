@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PictureInPicture2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { dressLike, keepPopoutSize, popoutSupported, savedPopoutSize } from './popout';
 

@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, ensureMember, idOf, iso, passPrejoin } from './support/meetings';
 import { genuine } from './support/content';
 import { PASSWORD } from './support/people';
+import { settingsNav, sectionLink, expectSection } from './support/settings';
 
 // TeamUp Drive, stage 1: quotas and usage, and removing a file you sent
 // (.scratch/drive/spec.md section 1, criteria Q-26 to Q-33 and Q-45 to Q-47).
@@ -134,7 +135,7 @@ test.describe('Drive stage 1: storage', () => {
 
     const { page } = await as(QUINN);
     await page.goto('/settings?tab=storage');
-    await expect(page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Storage' })).toHaveAttribute('aria-selected', 'true');
+    await expectSection(page, 'Storage');
     const card = storageCard(page);
     await expect(card.getByText('Storage', { exact: true }).first()).toBeVisible();
     await expect(card.getByTestId('storage-usage')).toHaveText(`${formatBytes(usage.usedBytes)} of 5 GB used`);
@@ -244,14 +245,14 @@ test.describe('Drive stage 1: storage', () => {
   test('Q-30: only storage.manage sees the Organization Storage tab', async ({ as }) => {
     const owner = await as('owner');
     await owner.page.goto('/organization');
-    const tabs = owner.page.getByRole('tablist', { name: 'Organization sections' });
-    await expect(tabs.getByRole('tab', { name: 'Storage' })).toBeVisible();
+    const tabs = settingsNav(owner.page);
+    await expect(tabs.getByRole('link', { name: 'Storage for everyone', exact: true })).toBeVisible();
 
     for (const who of ['pat', 'mia'] as const) {
       const { page } = await as(who);
       await page.goto('/organization?tab=storage');
       await expect(page.locator('body')).toBeVisible();
-      await expect(page.getByRole('tab', { name: 'Storage' })).toHaveCount(0);
+      await expect(sectionLink(page, 'Storage for everyone')).toHaveCount(0);
       await expect(page.getByTestId('storage-people')).toHaveCount(0);
       await expect(page.getByTestId('storage-org-total')).toHaveCount(0);
       await expect(page.getByText('Guests in meetings')).toHaveCount(0);

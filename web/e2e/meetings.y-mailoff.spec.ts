@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, followWorkAddresses, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { apiAs } from './support/meetings';
+import { settingsNav, sectionLink, expectSection } from './support/settings';
 
 // "Mail off": a server without the mail engine (TEAMUP_MAIL_ENGINE_URL empty)
 // shows no Mail anywhere and answers every Mail route with one clear error.
@@ -49,29 +50,31 @@ test.describe('Mail off', () => {
     const { page } = await as('owner');
     const mailRequests = watchMailRequests(page);
     await page.goto('/organization');
-    const tabs = page.getByRole('tablist', { name: 'Organization sections' });
-    await expect(tabs.getByRole('tab', { name: 'Members' })).toBeVisible();
+    const tabs = settingsNav(page);
+    await expect(tabs.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
     // Email is the outgoing SMTP for invites and notifications, which this server still needs.
-    await expect(tabs.getByRole('tab', { name: 'Email', exact: true })).toBeVisible();
-    await expect(tabs.getByRole('tab', { name: 'Mail', exact: true })).toHaveCount(0);
+    await expect(tabs.getByRole('link', { name: 'Email', exact: true })).toBeVisible();
+    await expect(tabs.getByRole('link', { name: 'Mail for everyone', exact: true })).toHaveCount(0);
 
-    // The tabs sit one after another with no hole where Mail used to be: Storage
-    // is followed by Meeting notes at the same spacing as any two neighbours.
-    const boxes = await tabs.getByRole('tab').evaluateAll((els) => els.map((e) => ({ name: (e.textContent ?? '').trim(), ...JSON.parse(JSON.stringify(e.getBoundingClientRect())) })));
-    const gaps = boxes.slice(1).map((b, i) => Math.round(b.left - (boxes[i].left + boxes[i].width)));
-    expect(new Set(gaps).size, `tab gaps ${gaps.join(', ')} for ${boxes.map((b) => b.name).join(' | ')}`).toBe(1);
+    // The Workspace group holds its other sections one after another, with no
+    // hole where Mail for everyone would be.
+    const workspace = tabs.getByRole('group', { name: 'Workspace' });
+    await expect(workspace.getByRole('link')).toHaveText(['Appearance and logo', 'Email', 'Storage for everyone']);
+    const tops = await workspace.getByRole('link').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    const gaps = tops.slice(1).map((t, i) => Math.round(t - tops[i]));
+    expect(new Set(gaps).size, `gaps ${gaps.join(', ')}`).toBe(1);
 
     // Asking for the Mail tab by its link lands on the first tab, not on an empty page.
     await page.goto('/organization?tab=mail');
-    await expect(tabs.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('link', { name: 'Members', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('mail-not-installed')).toHaveCount(0);
 
-    await page.getByRole('tab', { name: 'Email', exact: true }).click();
+    await sectionLink(page, 'Email').click();
     await expect(page.getByLabel('Mail server')).toBeVisible();
-    // The highlighted pill is the tab whose panel is on screen.
-    await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Email');
-    await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(1);
-    // The pill fades in over 150 ms; the picture waits for it.
+    // The marked section in the list is the one on screen, and only that one.
+    await expect(tabs.locator('a[aria-current="page"]')).toHaveText('Email');
+    await expect(tabs.locator('a[aria-current="page"]')).toHaveCount(1);
+    // The highlight fades in; the picture waits for it.
     await page.waitForTimeout(400);
     await shot(page, 'organization');
     expect((await layoutProblems(page)).problems).toEqual([]);
@@ -88,11 +91,11 @@ test.describe('Mail off', () => {
     await expect(nav.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
     await shot(page, 'navigation');
 
-    await page.goto('/settings');
-    await expect(page.getByRole('tab', { name: 'Profile' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveCount(0);
+    await page.goto('/settings?tab=profile');
+    await expect(sectionLink(page, 'Profile')).toBeVisible();
+    await expect(sectionLink(page, 'Mail')).toHaveCount(0);
     await page.goto('/settings?tab=mail');
-    await expect(page.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true');
+    await expectSection(page, 'Profile');
     await shot(page, 'settings');
 
     // The route itself: no Mail screen, no empty frame.
@@ -150,38 +153,30 @@ test.describe('Mail off', () => {
     { name: 'phone-light', width: 390, theme: 'light' as const, phone: 'iphone' as const },
     { name: 'phone-dark', width: 390, theme: 'dark' as const, phone: 'iphone' as const },
   ]) {
-    test(`the tab bars scroll, say there is more, and show the chosen tab (${look.name})`, async ({ as }) => {
+    test(`the grouped list shows every section and marks the chosen one (${look.name})`, async ({ as }) => {
       test.skip(mailOn, 'this server runs Mail');
       const { page } = await as('owner', { width: look.width, theme: look.theme, phone: look.phone });
-      for (const [path, label, last] of [
-        ['/organization', 'Organization sections', 'System'],
-        ['/settings', 'Settings sections', ''],
+      for (const [path, last] of [
+        ['/organization', 'System health'],
+        ['/settings', 'API keys'],
       ] as const) {
+        // On a phone the list is a page of its own until a section is chosen; on a laptop it stays on the left.
         await page.goto(path);
-        const tabs = page.getByRole('tablist', { name: label });
-        await expect(tabs).toBeVisible();
-        const sideways = await tabs.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-        if (sideways) {
-          // Cut off at the right: a fade says so, and the bar can be scrolled there.
-          await expect(page.getByTestId('tabs-more-right')).toBeVisible();
-          await expect(page.getByTestId('tabs-more-left')).toHaveCount(0);
+        await expect(settingsNav(page)).toBeVisible();
+        await shot(page, `${path.slice(1)}-list-${look.name}`);
+        const tab = last === 'System health' ? 'system' : 'api-keys';
+        await page.goto(`${path}?tab=${tab}`);
+        await expect(page.getByRole('heading', { level: 1, name: last })).toBeVisible();
+        if (look.phone) {
+          await expect(settingsNav(page)).toBeHidden();
+          await page.getByRole('link', { name: 'All settings' }).click();
+          await expect(settingsNav(page)).toBeVisible();
+        } else {
+          const chosen = sectionLink(page, last);
+          await expect(chosen).toHaveAttribute('aria-current', 'page');
+          await expect(chosen).toBeInViewport();
         }
-        await shot(page, `${path.slice(1)}-tabs-${look.name}`);
-        if (last) {
-          // The last tab, chosen by its link: the bar scrolls it wholly into view and the fade moves to the other end.
-          await page.goto(`${path}?tab=system`);
-          const chosen = tabs.getByRole('tab', { name: last, exact: true });
-          await expect(chosen).toHaveAttribute('aria-selected', 'true');
-          await page.waitForTimeout(400);
-          const inside = await chosen.evaluate((el) => {
-            const strip = el.parentElement!.getBoundingClientRect();
-            const box = el.getBoundingClientRect();
-            return box.left >= strip.left - 1 && box.right <= strip.right + 1;
-          });
-          expect(inside, `${last} is wholly in view`).toBe(true);
-          if (sideways) await expect(page.getByTestId('tabs-more-left')).toBeVisible();
-          await shot(page, `${path.slice(1)}-tabs-last-${look.name}`);
-        }
+        await shot(page, `${path.slice(1)}-last-${look.name}`);
         expect((await layoutProblems(page, { phone: !!look.phone })).problems).toEqual([]);
       }
       await page.goto('/whats-new');
@@ -194,10 +189,10 @@ test.describe('Mail off', () => {
     test.skip(!mailOn, 'this server does not run Mail');
     const { page } = await as('owner');
     await page.goto('/organization');
-    const tabs = page.getByRole('tablist', { name: 'Organization sections' });
-    await expect(tabs.getByRole('tab', { name: 'Mail', exact: true })).toBeVisible();
-    await expect(tabs.getByRole('tab', { name: 'Email', exact: true })).toBeVisible();
+    const tabs = settingsNav(page);
+    await expect(tabs.getByRole('link', { name: 'Mail for everyone', exact: true })).toBeVisible();
+    await expect(tabs.getByRole('link', { name: 'Email', exact: true })).toBeVisible();
     await page.goto('/organization?tab=mail');
-    await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expectSection(page, 'Mail for everyone');
   });
 });

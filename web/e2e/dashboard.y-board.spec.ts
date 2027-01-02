@@ -64,7 +64,7 @@ test.describe('where each person starts', () => {
     await expect(view(mia.page, /^My team/)).toHaveAttribute('aria-selected', 'true');
     // Grouped by person: a column per person on her teams.
     await expect(mia.page.getByRole('region', { name: 'Alice Archer' })).toBeVisible();
-    await expect(mia.page.getByRole('region', { name: 'To Do' })).toHaveCount(0);
+    await expect(mia.page.getByRole('region', { name: 'To do' })).toHaveCount(0);
   });
 
   test('a choice made, or the address, wins over the start', async ({ as }) => {
@@ -141,8 +141,8 @@ test.describe('the project filter', () => {
     await other.page.goto(`/tasks?view=all&projects=${KEY_B}`);
     await expect(card(other.page, T.inB)).toBeVisible();
     await expect(card(other.page, T.inA)).toHaveCount(0);
-    // In Progress counts only project B's.
-    await expect(other.page.getByRole('region', { name: 'In Progress' }).getByTestId('task-card')).toHaveCount(1);
+    // In progress counts only project B's.
+    await expect(other.page.getByRole('region', { name: 'In progress' }).getByTestId('task-card')).toHaveCount(1);
   });
 
   test('a task made while one project is ticked starts in it', async ({ as }) => {
@@ -338,7 +338,7 @@ test.describe('on a phone', () => {
       [testId, selector] as const
     );
 
-  test('the chosen view and the chosen status are always wholly in view', async ({ as }) => {
+  test('the chosen view is always wholly in view, and every status is one list', async ({ as }) => {
     const { page } = await as('mia', { phone: 'iphone' });
     // The last view, on first paint.
     await page.goto('/tasks?view=all');
@@ -352,13 +352,17 @@ test.describe('on a phone', () => {
     await view(page, /^Everything/).click();
     await expect(view(page, /^Everything/)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
-    // The status pills: the one picked is never cut at the edge.
-    await page.getByRole('button', { name: /^Blocked/ }).click();
-    await expect(page.getByRole('button', { name: /^Blocked/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
-    await page.getByRole('button', { name: /^Done/ }).click();
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
-    await page.getByRole('button', { name: /^To Do/ }).click();
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
+    // Every status is one list, in sections, what is moving first.
+    const sections = page.getByTestId('phone-section');
+    await expect(sections.first()).toBeVisible();
+    const names = await sections.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    const order = ['In progress', 'In review', 'To do', 'Blocked', 'Done'];
+    expect(names).toEqual(order.filter((n) => names.includes(n)));
+    // One round button holds Filter and Display, as the phone board draws it.
+    await page.getByTestId('board-filter').click();
+    await page.getByRole('menuitem', { name: 'Display' }).click();
+    const display = page.getByRole('dialog', { name: 'Display options' });
+    await expect(display).toBeVisible();
+    await expect(display.getByRole('combobox', { name: 'Group by' })).toBeVisible();
   });
 });

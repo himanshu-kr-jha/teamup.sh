@@ -40,7 +40,7 @@ test.describe.serial('personal feeds and filters', () => {
     test.setTimeout(120_000);
     const s = await as('pat');
     const page = s.page;
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     const mine = page.getByTestId('my-feeds');
     await expect(mine).toBeVisible();
     await mine.getByRole('button', { name: 'New feed' }).click();
@@ -102,7 +102,7 @@ test.describe.serial('personal feeds and filters', () => {
     test(`4. My feeds in Settings ${v.tag}`, async ({ as }) => {
       const s = await as('pat', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       const page = s.page;
-      await page.goto('/settings');
+      await page.goto('/settings?tab=profile');
       const mine = page.getByTestId('my-feeds');
       await mine.scrollIntoViewIfNeeded();
       await expect(mine.getByTestId('feed-row')).toHaveCount(1);

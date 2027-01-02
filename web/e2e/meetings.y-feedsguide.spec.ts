@@ -302,7 +302,7 @@ test('the feeds guide screenshots', async ({ as }) => {
   await shot('change-thread');
   await thread.getByRole('button', { name: 'Close thread' }).click();
 
-  await page.getByRole('button', { name: 'Channel settings' }).click();
+  await page.getByRole('button', { name: 'Channel details' }).click();
   const settings = page.getByRole('dialog');
   await settings.getByRole('tab', { name: 'Feeds' }).click();
   await expect(settings.getByTestId('feed-row')).toHaveCount(4);

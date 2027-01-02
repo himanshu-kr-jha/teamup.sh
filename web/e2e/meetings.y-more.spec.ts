@@ -49,7 +49,7 @@ test.describe('forwarding', () => {
 
     const bubble = olivia.page.locator('div.group', { hasText: `read this ${stamp}` }).last();
     await bubble.hover();
-    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await olivia.page.getByRole('menuitem', { name: 'Forward' }).click();
 
     const dialog = olivia.page.getByRole('dialog', { name: 'Forward message' });
@@ -98,7 +98,7 @@ test.describe('forwarding', () => {
     // Picking starts from a message's menu, with that message picked.
     const second = olivia.page.locator('div.group', { hasText: `second ${stamp}` }).last();
     await second.hover();
-    await second.getByRole('button', { name: 'Message actions' }).click();
+    await second.getByRole('button', { name: 'More actions', exact: true }).click();
     await olivia.page.getByRole('menuitem', { name: 'Select messages' }).click();
     const bar = olivia.page.getByRole('toolbar', { name: 'Selected messages' });
     await expect(bar).toContainText('1 message selected');
@@ -168,7 +168,7 @@ test.describe('forwarding', () => {
     await expect(bubble).toBeVisible();
 
     await bubble.hover();
-    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await olivia.page.getByRole('menuitem', { name: 'Select messages' }).click();
     await bar.getByRole('button', { name: 'Stop selecting' }).click();
     await expect(bar).toBeHidden();
@@ -263,7 +263,7 @@ test.describe('changing a message', () => {
     await expect(bubble).toBeVisible();
     const menu = async () => {
       await bubble.hover();
-      await bubble.getByRole('button', { name: 'Message actions' }).click();
+      await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     };
 
     // Just sent: both are there to use.
@@ -322,9 +322,11 @@ test.describe('calendar views', () => {
     // Next and back move by a month.
     const heading = olivia.page.getByRole('heading', { level: 2 });
     const thisMonth = await heading.textContent();
-    await olivia.page.getByRole('button', { name: 'Next month' }).click();
+    // The toolbar's, not the small month in the left column (Calendar board).
+    const notSide = ':not(aside[aria-label="Calendar options"] *)';
+    await olivia.page.locator(`button[aria-label="Next month"]${notSide}`).click();
     await expect(heading).not.toHaveText(thisMonth!);
-    await olivia.page.getByRole('button', { name: 'Previous month' }).click();
+    await olivia.page.locator(`button[aria-label="Previous month"]${notSide}`).click();
     await expect(heading).toHaveText(thisMonth!);
 
     // An item opens its details; the day opens in the day view.
@@ -354,10 +356,10 @@ test.describe('calendar views', () => {
 test.describe('profile pictures', () => {
   test('somebody uploads a picture, it is cut square, and colleagues see it on their messages', async ({ as }) => {
     const sam = await as('sam');
-    await sam.page.goto('/settings');
+    await sam.page.goto('/settings?tab=profile');
     await sam.page.getByLabel('Profile picture file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: await landscapePng(sam.page) });
     await expect(sam.page.getByText('Your picture has been updated.').first()).toBeVisible();
-    const header = sam.page.getByRole('button', { name: 'User menu' }).getByRole('img');
+    const header = sam.page.getByRole('button', { name: 'Your account' }).getByRole('img', { name: /picture/ });
     await expect(header).toBeVisible();
     const size = await header.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]);
     expect(size).toEqual([256, 256]);
@@ -375,7 +377,7 @@ test.describe('profile pictures', () => {
     // And back to initials.
     await sam.page.getByRole('button', { name: 'Remove' }).click();
     await expect(sam.page.getByText('Your picture has been removed.').first()).toBeVisible();
-    await expect(sam.page.getByRole('button', { name: 'User menu' }).getByRole('img')).toHaveCount(0);
+    await expect(sam.page.getByRole('button', { name: 'Your account' }).getByRole('img', { name: /picture/ })).toHaveCount(0);
   });
 });
 
@@ -389,7 +391,7 @@ test.describe('calling from chat', () => {
     const alice = await as('alice');
     await alice.page.goto('/tasks');
     await olivia.page.goto(`/chat/${room.id}`);
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(olivia.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
 
     await expect(alice.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });

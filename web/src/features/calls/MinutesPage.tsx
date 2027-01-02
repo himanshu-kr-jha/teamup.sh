@@ -5,10 +5,11 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { TriangleExclamationPoint, ChevronLeft, Copy, LoaderCircle, NotebookPen, RefreshCw, Send, Share2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { notetakerApi, type MeetingMinutes } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { canShare, copyFormatted, shareText } from '@/shared/richText/share';
 import { RichText } from '@/shared/richText/RichText';
 import { ForwardDialog } from '@/features/chat/ForwardDialog';
@@ -114,14 +115,14 @@ function MinutesPageReadable() {
     <div className="h-full overflow-y-auto bg-background">
       <div className="mx-auto max-w-3xl px-4 py-6 md:py-8">
         <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4">
-          <Link to="/meeting-notes">
-            <ChevronLeft className="mr-1 h-4 w-4" />
+          <Link to="/meetings/notes">
+            <ChevronLeft aria-hidden="true" />
             Meeting notes
           </Link>
         </Button>
 
         {isPending ? (
-          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+          <SkeletonRows rows={3} avatar={false} label="Loading the minutes" className="px-0" />
         ) : error ? (
           <p className="text-sm text-muted-foreground">{apiErrorMessage(error, 'There are no minutes for this call.')}</p>
         ) : !m ? (
@@ -166,8 +167,8 @@ function MinutesPageReadable() {
         ) : (
           <article className="space-y-6" data-testid="minutes">
             <header className="space-y-1">
-              <p className="text-sm font-medium text-primary">Minutes</p>
-              <h1 className="text-2xl font-bold">{m.title}</h1>
+              <p className="text-small font-medium text-primary">Minutes</p>
+              <h1 className="break-anywhere text-title font-semibold tracking-tight">{m.title}</h1>
               <p className="text-sm text-muted-foreground">
                 {format(new Date(m.date), 'EEEE d MMMM yyyy, HH:mm')} · {m.attendees.join(', ')}
               </p>

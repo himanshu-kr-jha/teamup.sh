@@ -41,7 +41,7 @@ test.describe('loading', () => {
       await new Promise((r) => setTimeout(r, 2000));
       await route.continue();
     });
-    await olivia.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Calendar' }).click();
+    await olivia.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Meetings' }).click();
     await expect(bar).toHaveAttribute('data-busy', 'true');
     await expect(bar).not.toHaveAttribute('data-busy', { timeout: 15_000 });
 

@@ -6,9 +6,12 @@ import { ChevronDown, Hand } from 'lucide-react';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useChime } from '@/shared/hooks/useChime';
-import { useToast } from '@/shared/hooks/useToast';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
+import { Button } from '@teamup/ui/button';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,7 +19,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import {
   AUTO_LOWERED_MESSAGE,
   AUTO_LOWER_FAILED_MESSAGE,
@@ -57,7 +60,7 @@ interface HandsValue {
   lowerAll: () => void;
 }
 
-const HandsContext = createContext<HandsValue | null>(null);
+export const HandsContext = createContext<HandsValue | null>(null);
 
 export function useHands(): HandsValue | null {
   return useContext(HandsContext);
@@ -354,9 +357,10 @@ export function HandButton() {
   const up = !!hands.mine;
   const label = up ? 'Lower your hand' : 'Raise your hand';
   return (
-    <button
+    <Button
       type="button"
-      className={cn('lk-button', up && '!bg-amber-300 !text-amber-950 hover:!bg-amber-200')}
+      variant="secondary"
+      className={controlClass(up ? 'raised' : 'normal')}
       aria-label={label}
       aria-pressed={up}
       disabled={hands.pending}
@@ -364,8 +368,8 @@ export function HandButton() {
       onClick={hands.toggle}
       data-testid="hand-button"
     >
-      <Hand className="h-5 w-5" aria-hidden="true" />
-    </button>
+      <Hand aria-hidden="true" />
+    </Button>
   );
 }
 
@@ -380,28 +384,43 @@ export function HandBadge({ identity, small }: { identity: string; small: boolea
   return (
     <span
       className={cn(
-        'pointer-events-none absolute left-1.5 top-1.5 z-[1] inline-flex items-center gap-1 rounded-full bg-amber-300 font-semibold tabular-nums text-amber-950 shadow-md ring-1 ring-black/10',
-        small ? 'h-5 px-1.5 text-[11px]' : 'h-7 px-2 text-xs'
+        'pointer-events-none absolute z-[1] inline-flex items-center gap-1 rounded-md bg-warning-subtle font-semibold tabular-nums text-warning-subtle-foreground shadow-raised',
+        small ? 'right-1.5 top-1.5 h-5 px-1.5 text-caption' : 'right-3 top-3 h-6 rounded-lg px-2 text-caption'
       )}
       role="img"
       aria-label={`Hand raised, ${ordinal(hand.position)} in line`}
       data-testid="hand-badge"
     >
-      <Hand className={small ? 'h-3 w-3' : 'h-3.5 w-3.5'} aria-hidden="true" />
-      {hand.position}
+      {small && <Hand className="h-3 w-3" aria-hidden="true" />}
+      {/* Its place in the queue in words on a big tile; a small one has room for the number. */}
+      {small ? hand.position : `Hand raised \u00b7 ${ordinal(hand.position)}`}
     </span>
   );
 }
 
-/** The row above the people that holds the chip, there only while a hand is up. */
+/** Below Tailwind's sm: a phone, where the control bar has no room for the chip. */
+/** Below a laptop the bar has no room at its left, so raised hands sit above the people. */
+const PHONE = '(max-width: 1023px)';
+
+/**
+ * On a phone, the row above the people that holds the chip, there only while a
+ * hand is up. A wider screen has the chip at the left of the control bar (HandsInBar).
+ */
 export function HandsStrip() {
   const hands = useHands();
-  if (!hands || hands.queue.length === 0) return null;
+  const phone = useMediaQuery(PHONE);
+  if (!phone || !hands || hands.queue.length === 0) return null;
   return (
-    <div className="flex shrink-0 justify-center bg-muted/30 px-2 pt-2" data-testid="hands-strip">
+    <div className="flex shrink-0 justify-center px-2 pt-2" data-testid="hands-strip">
       <HandsChip />
     </div>
   );
+}
+
+/** The chip at the left of the control bar, on a laptop. */
+export function HandsInBar() {
+  const phone = useMediaQuery(PHONE);
+  return phone ? null : <HandsChip />;
 }
 
 /** "2 hands raised" above the stage, opening the queue. */
@@ -412,22 +431,24 @@ export function HandsChip() {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button
+        <Button
           type="button"
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background/95 px-3 text-sm font-medium text-foreground shadow-md backdrop-blur hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          variant="secondary"
+          size="sm"
+          className="rounded-full bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle/80 dark:hover:bg-warning-subtle/80"
           data-testid="hands-chip"
         >
-          <Hand className="h-4 w-4 text-amber-500" aria-hidden="true" />
+          <Hand aria-hidden="true" />
           {handsLabel(queue.length)}
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-        </button>
+          <ChevronDown aria-hidden="true" />
+        </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-72 max-w-[calc(100vw-2rem)]" data-testid="hands-list">
+      <DropdownMenuContent align="center" className={cn(CALL_SURFACE, 'w-72 max-w-[calc(100vw-2rem)]')} data-testid="hands-list">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Raised hands, first up first</DropdownMenuLabel>
         <ol>
           {queue.map((h) => (
             <li key={h.identity} className="flex min-h-9 items-center gap-2 rounded-sm px-2 py-1 text-sm">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-300 text-[11px] font-semibold tabular-nums text-amber-950">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning-subtle text-caption font-semibold tabular-nums text-warning-subtle-foreground">
                 {h.position}
               </span>
               <span className="min-w-0 flex-1 truncate">{h.name}</span>

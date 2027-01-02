@@ -102,3 +102,14 @@ export function insertMention(text: string, start: number, caret: number, person
 export function mentionsPerson(content: string, person: Mentionable): boolean {
   return splitMentions(content, [person]).some((part) => 'person' in part);
 }
+
+/**
+ * What the message box holds after its @ button: an @ where the caret was, in
+ * place of anything selected, with a space before it when it follows a word,
+ * so the people to mention open as if it had been typed.
+ */
+export function startMention(text: string, start: number, end: number): { text: string; caret: number } {
+  const before = text.slice(0, start);
+  const insert = before && !/\s$/.test(before) ? ' @' : '@';
+  return { text: before + insert + text.slice(end), caret: start + insert.length };
+}

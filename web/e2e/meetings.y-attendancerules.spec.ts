@@ -67,8 +67,8 @@ test.describe('attendance rules', () => {
 
     // The switch is in the stand-up's own settings.
     const olivia = await as('owner');
-    await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New', exact: true }).click();
+    await olivia.page.goto('/meetings/standups');
+    await olivia.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
     const dialog = olivia.page.getByRole('dialog');
     await expect(dialog.getByRole('switch', { name: /Camera must be on/ })).toHaveAttribute('aria-checked', 'false');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -79,7 +79,7 @@ test.describe('attendance rules', () => {
     const pat = await as('pat');
     await pat.context.grantPermissions(['camera', 'microphone']);
     for (const s of [alice, pat]) {
-      await s.page.goto('/calls');
+      await s.page.goto('/meetings/standups');
       await s.page.getByRole('button', { name: `Join ${name}` }).click();
       await passPrejoin(s.page);
       await expect(s.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
@@ -167,8 +167,8 @@ test.describe('attendance rules', () => {
       // Off until the organization turns it on, which is the owner's switch.
       // Ann is on her phone, as somebody at a site is.
       const ann = await as('ann', { phone: 'android' });
-      await ann.page.goto('/calls');
-      await expect(ann.page.getByRole('heading', { name: 'Standing meetings' })).toBeVisible();
+      await ann.page.goto('/meetings/standups');
+      await expect(ann.page.getByRole('heading', { name: 'Stand-ups', level: 2, exact: true })).toBeVisible();
       await expect(ann.page.getByTestId('field-work-bar')).toHaveCount(0);
       const olivia = await as('owner');
       await olivia.page.goto(`/calls/standing/${id}/attendance?from=${today()}&to=${today()}`);

@@ -20,7 +20,7 @@ test.describe('the call bar and the corner window', () => {
     const alice = await as('alice', { phone: 'android', theme: 'dark' });
     const caller = await as('pat');
     await caller.page.goto(`/chat/${room.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
 
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
     await expect(ring).toBeVisible({ timeout: 20_000 });
@@ -34,18 +34,21 @@ test.describe('the call bar and the corner window', () => {
     await expect(heading(alice.page)).toContainText('Call with Pat Platform');
     await expect(heading(alice.page)).not.toContainText('Alice Archer');
     await expect(heading(caller.page)).toContainText('Call with Alice Archer');
-    await expect(heading(alice.page)).toContainText('In a call · 2', { timeout: 20_000 });
+    await expect(heading(alice.page)).toHaveAttribute('data-people', '2', { timeout: 20_000 });
     for (const line of await heading(alice.page).locator('span').all()) {
       expect(await whole(line), `"${await line.textContent()}" is shown whole at 390px`).toBe(true);
     }
-    // The link and the guests are under More on a phone; the rest stay in reach.
-    await expect(alice.page.getByRole('button', { name: 'More call options' })).toBeVisible();
+    // A phone's title bar holds the name and the People button (PhoneCall board);
+    // the link, the guests and the rest are under More, below the call.
+    await expect(alice.page.getByRole('button', { name: /^People, 2/ })).toBeVisible();
     await expect(alice.page.getByRole('button', { name: 'Copy the link to this call' })).toBeHidden();
     await alice.page.screenshot({ path: `${SHOTS}/bar-phone-dark.png` });
     await caller.page.screenshot({ path: `${SHOTS}/bar-desktop-light.png` });
-    await alice.page.getByRole('button', { name: 'More call options' }).click();
+    await alice.page.getByRole('button', { name: 'More call controls' }).click();
+    await alice.page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'More call options' }).click();
     await expect(alice.page.getByRole('menuitem', { name: 'Copy the link to this call' })).toBeVisible();
     await expect(alice.page.getByRole('menuitem', { name: 'Guests' })).toBeVisible();
+    await alice.page.keyboard.press('Escape');
     await alice.page.keyboard.press('Escape');
     await pat.dispose();
   });
@@ -60,7 +63,7 @@ test.describe('the call bar and the corner window', () => {
     await joinCall(olivia.page, call.id);
     await joinCall(alice.page, call.id);
     await joinCall(max.page, call.id);
-    await expect(heading(max.page)).toContainText('In a call · 3', { timeout: 30_000 });
+    await expect(heading(max.page)).toHaveAttribute('data-people', '3', { timeout: 30_000 });
     for (const line of await heading(max.page).locator('span').all()) {
       expect(await whole(line), `"${await line.textContent()}" is shown whole at 390px`).toBe(true);
     }

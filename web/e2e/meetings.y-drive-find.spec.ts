@@ -95,7 +95,9 @@ const rowNames = (page: Page) => page.getByTestId('drive-row').evaluateAll((rows
 const panel = (page: Page) => page.getByRole('region', { name: 'Uploads' });
 const uploadRow = (page: Page, name: string) => panel(page).locator(`[data-testid="upload-row"][data-name="${name}"]`);
 const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search Drive' });
-const sortBy = (page: Page) => page.getByRole('combobox', { name: 'Sort by' });
+/** A column of the table on a laptop, whose name sorts the list. */
+const column = (page: Page, name: 'Name' | 'Modified' | 'Size') => page.getByRole('columnheader', { name, exact: true });
+const sortBy = (page: Page, name: 'Name' | 'Modified' | 'Size') => column(page, name).getByRole('button', { name, exact: true }).click();
 
 async function openMore(page: Page, name: string) {
   await row(page, name).getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
@@ -246,14 +248,17 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
     const { page } = await as(person);
     await page.goto('/drive');
     await expect(row(page, 'big.bin')).toBeVisible();
-    await expect(sortBy(page)).toHaveValue('name-asc');
-    await sortBy(page).selectOption({ label: 'Size (largest first)' });
+    await expect(column(page, 'Name')).toHaveAttribute('aria-sort', 'ascending');
+    // Size sorts the largest first the first time it is pressed.
+    await sortBy(page, 'Size');
+    await expect(column(page, 'Size')).toHaveAttribute('aria-sort', 'descending');
+    await expect(column(page, 'Name')).toHaveAttribute('aria-sort', 'none');
     await expect.poll(() => rowNames(page)).toEqual(['alpha folder', 'Zeta folder', 'big.bin', 'mid.txt', 'small.txt']);
     await shot(page, 'sorted-by-size');
 
     await page.reload();
     await expect(row(page, 'big.bin')).toBeVisible();
-    await expect(sortBy(page)).toHaveValue('size-desc');
+    await expect(column(page, 'Size')).toHaveAttribute('aria-sort', 'descending');
     await expect.poll(() => rowNames(page)).toEqual(['alpha folder', 'Zeta folder', 'big.bin', 'mid.txt', 'small.txt']);
 
     // The choice applies in every folder.
@@ -261,8 +266,9 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
     await expect(row(page, 'tiny.txt')).toBeVisible();
     await expect.poll(() => rowNames(page)).toEqual(['huge.txt', 'tiny.txt']);
 
-    // And the other way.
-    await sortBy(page).selectOption({ label: 'Size (smallest first)' });
+    // And the other way, pressing it again.
+    await sortBy(page, 'Size');
+    await expect(column(page, 'Size')).toHaveAttribute('aria-sort', 'ascending');
     await expect.poll(() => rowNames(page)).toEqual(['tiny.txt', 'huge.txt']);
     await api.dispose();
   });
@@ -275,9 +281,10 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
     const { page } = await as(person);
     await page.goto('/drive');
     await expect(row(page, 'a.pdf')).toBeVisible();
-    await sortBy(page).selectOption({ label: 'Name (A to Z)' });
+    await expect(column(page, 'Name')).toHaveAttribute('aria-sort', 'ascending');
     await expect.poll(() => rowNames(page)).toEqual(['2.pdf', '10.pdf', 'a.pdf']);
-    await sortBy(page).selectOption({ label: 'Name (Z to A)' });
+    await sortBy(page, 'Name');
+    await expect(column(page, 'Name')).toHaveAttribute('aria-sort', 'descending');
     await expect.poll(() => rowNames(page)).toEqual(['a.pdf', '10.pdf', '2.pdf']);
     await api.dispose();
   });
@@ -349,7 +356,9 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
 
       const { page } = await as(person);
       await page.goto('/drive');
-      await expect(page.getByRole('button', { name: 'Upload folder', exact: true })).toBeVisible();
+      await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
+      await expect(page.getByRole('menuitem', { name: 'Upload a folder', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
       const input = page.locator('input[type="file"][aria-label="Upload a folder"]');
       await expect(input).toHaveAttribute('webkitdirectory', /.*/);
       await input.setInputFiles(top);
@@ -439,9 +448,12 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
       const { page } = await as(person, { phone: 'android', theme, ...PHONE });
       await page.goto('/drive');
       await expect(row(page, 'a.txt')).toBeVisible();
-      await expect(page.getByTestId('drive-upload-fab')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Upload folder' })).toHaveCount(0);
-      await expect(page.getByText('Upload folder')).toHaveCount(0);
+      // New on a phone offers a folder and files, never a whole folder.
+      await page.getByTestId('drive-new-fab').click();
+      await expect(page.getByRole('menuitem', { name: 'Upload files', exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Upload a folder' })).toHaveCount(0);
+      await expect(page.getByText('Upload a folder')).toHaveCount(0);
+      await page.keyboard.press('Escape');
       await expect(page.locator('input[webkitdirectory]')).toHaveCount(0);
       expect(await scrollsSideways(page)).toBe(false);
       await shot(page, `phone-no-folder-upload-${theme}`);
@@ -449,7 +461,8 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
     // A laptop has it.
     const { page } = await as(person);
     await page.goto('/drive');
-    await expect(page.getByRole('button', { name: 'Upload folder', exact: true })).toBeVisible();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Upload a folder', exact: true })).toBeVisible();
     await expect(page.locator('input[webkitdirectory]')).toHaveCount(1);
     await api.dispose();
   });

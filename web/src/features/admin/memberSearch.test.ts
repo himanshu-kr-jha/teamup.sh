@@ -24,6 +24,14 @@ describe('memberMatches', () => {
     expect(memberMatches(alice, { ...none, role: 'manager', query: 'alice' })).toBe(false);
   });
 
+  it('narrows by status, Active, Invited or Deactivated (Settings board)', () => {
+    expect(memberMatches({ ...alice, isActive: true }, { ...none, status: 'Active' })).toBe(true);
+    expect(memberMatches({ ...alice, isActive: true, mustChangePassword: true }, { ...none, status: 'Active' })).toBe(false);
+    expect(memberMatches({ ...alice, isActive: true, mustChangePassword: true }, { ...none, status: 'Invited' })).toBe(true);
+    expect(memberMatches({ ...alice, isActive: false }, { ...none, status: 'Deactivated' })).toBe(true);
+    expect(filtering({ ...none, status: 'Invited' })).toBe(true);
+  });
+
   it('knows when nothing narrows the list', () => {
     expect(filtering(none)).toBe(false);
     expect(filtering({ ...none, query: '  ' })).toBe(false);

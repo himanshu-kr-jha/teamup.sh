@@ -6,10 +6,12 @@ import { RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { NotebookPen, CirclePause } from 'lucide-react';
 import { callsApi, guestApi, type CallNotesState, type NotesPause } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
+import { useToast } from '@teamup/ui/use-toast';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
+import { controlClass } from './controlLook';
 import { samePerson } from './devices';
 
 /** The note-taker's identity in a room starts with this (internal/notetaker). */
@@ -226,11 +228,11 @@ export function NotesBanner({ asGuest = false, source }: { asGuest?: boolean; so
       data-testid="notes-banner"
       data-state={said.tone}
       className={cn(
-        'flex shrink-0 items-center justify-center gap-2 border-b px-3 py-1.5 text-center text-xs',
-        paused ? 'border-amber-500/40 bg-amber-500/15' : 'border-border bg-primary/10'
+        'mx-auto mt-2 flex max-w-[calc(100%-1rem)] shrink-0 items-center justify-center gap-2 rounded-2xl px-3 py-1 text-center text-caption',
+        paused ? 'bg-warning-subtle text-warning-subtle-foreground' : 'bg-primary-subtle text-primary-subtle-foreground'
       )}
     >
-      <Icon className={cn('h-3.5 w-3.5 shrink-0', paused ? 'text-amber-600 dark:text-amber-400' : 'text-primary')} aria-hidden="true" />
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>{said.text}</span>
     </div>
   );
@@ -240,7 +242,7 @@ export function NotesBanner({ asGuest = false, source }: { asGuest?: boolean; so
  * Pause, resume or start the notes, beside the other call controls. Anybody in
  * the call may, so anybody can stop being written down; everybody sees who did.
  */
-export function NotesButton({ callId, compact = false }: { callId: string; compact?: boolean }) {
+export function NotesButton({ callId, compact = false, inMore = false }: { callId: string; compact?: boolean; inMore?: boolean }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const source = memberNotes(callId);
@@ -249,13 +251,12 @@ export function NotesButton({ callId, compact = false }: { callId: string; compa
   if (!state?.available) return null;
   const action = notesAction(state);
   const button = (
-    <button
+    <Button
       type="button"
+      variant={compact ? 'ghost' : 'secondary'}
       className={cn(
-        compact
-          ? 'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent disabled:opacity-50 sm:hidden'
-          : 'lk-button',
-        !state.on && 'text-amber-600 dark:text-amber-400'
+        compact ? 'size-7 rounded-md p-0 sm:hidden [&_svg]:size-4' : controlClass(state.on ? 'normal' : 'raised'),
+        compact && !state.on && 'text-warning'
       )}
       aria-label={action}
       title={action}
@@ -274,7 +275,7 @@ export function NotesButton({ callId, compact = false }: { callId: string; compa
       }}
     >
       <span className="relative inline-flex">
-        <NotebookPen className={compact ? 'h-4 w-4' : 'h-5 w-5'} aria-hidden="true" />
+        <NotebookPen aria-hidden="true" />
         {/* Struck through while off, as a microphone that is off is. */}
         {!state.on && (
           <span
@@ -286,11 +287,12 @@ export function NotesButton({ callId, compact = false }: { callId: string; compa
           />
         )}
       </span>
-    </button>
+    </Button>
   );
-  // LiveKit's own style shows every lk-button, so the one under the call is
-  // hidden on a phone by what holds it.
-  return compact ? button : <span className="hidden sm:contents">{button}</span>;
+  // On a phone the one under the call gives its room to the others: the title
+  // bar has its own (compact).
+  // In More on a phone it is shown as it is; in the row, only on anything wider.
+  return compact || inMore ? button : <span className="hidden sm:contents">{button}</span>;
 }
 
 /** The "Take notes" switch where a call or meeting is made. Hidden where there is no note-taker. */

@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Label } from '@/shared/components/ui/label';
+import { Label } from '@teamup/ui/label';
 import { useFieldErrorsContext } from './FieldErrors';
 
 export interface FormFieldProps {

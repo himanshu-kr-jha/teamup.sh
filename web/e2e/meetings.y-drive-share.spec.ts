@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { Api, BASE_URL } from './support/api';
 import { expect, test, type Session } from './support/fixtures';
+import { activity } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -95,12 +96,19 @@ async function openMore(page: Page, name: string) {
   return page.getByRole('menu');
 }
 
-/** Opens the sharing dialog of a row from its More menu. */
+/** Opens the sharing dialog of a row from its More menu, which on a phone is a sheet of actions. */
 async function openShare(page: Page, name: string) {
-  const menu = await openMore(page, name);
-  await menu.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  if ((page.viewportSize()?.width ?? 1280) < 640) {
+    await row(page, name).getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
+    await page.getByRole('dialog', { name }).getByRole('button', { name: 'Share', exact: true }).click();
+  } else {
+    const menu = await openMore(page, name);
+    await menu.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  }
   const dialog = page.getByRole('dialog', { name: `Share ${name}` });
   await expect(dialog).toBeVisible();
+  // Settled, not part way through its opening animation, so its box can be measured.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   return dialog;
 }
 
@@ -140,7 +148,7 @@ test.describe('Drive stage 4: Sharing', () => {
     // Bee is told, and the notification opens the folder.
     const b = await as(bee.person);
     await b.page.goto('/chat');
-    await b.page.getByRole('button', { name: /^Notifications/ }).click();
+    await activity(b.page).click();
     const note = b.page.getByText(`${ann.name} shared Plans with you`);
     await expect(note).toBeVisible();
     await shot(b.page, 'notification');
@@ -148,7 +156,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await expect(b.page).toHaveURL(new RegExp(`/drive/folder/${plans.id}$`));
     await expect(b.page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     // An editor may upload here.
-    await expect(b.page.getByRole('button', { name: 'Upload', exact: true }).first()).toBeVisible();
+    await expect(b.page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toBeVisible();
 
     // And under Shared with me, with who shared it and Bee's role.
     await sections(b.page).getByRole('link', { name: 'Shared with me' }).click();
@@ -182,11 +190,12 @@ test.describe('Drive stage 4: Sharing', () => {
     await page.goto(`/drive/folder/${plans.id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     await expect(row(page, 'brief.txt')).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
     await expect(page.locator('input[type="file"][aria-label="Upload files"]')).toHaveCount(0);
-    // Nor Upload folder (stage 3), and no row can be picked up to drag it elsewhere.
-    await expect(page.getByRole('button', { name: 'Upload folder', exact: true })).toHaveCount(0);
+    // Nor Upload a folder (stage 3), and no row can be picked up to drag it elsewhere.
+    await expect(page.getByRole('menuitem', { name: 'Upload a folder', exact: true })).toHaveCount(0);
     await expect(page.locator('input[type="file"][aria-label="Upload a folder"]')).toHaveCount(0);
     await expect(row(page, 'brief.txt')).not.toHaveAttribute('draggable', 'true');
 
@@ -230,12 +239,13 @@ test.describe('Drive stage 4: Sharing', () => {
     await page.goto(`/drive/folder/${empty.id}`);
     await expect(page.getByTestId('drive-empty')).toHaveText('This folder is empty.');
     await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
 
     // A phone shows no upload button either.
     const phone = await as(bee.person, { phone: 'android', theme: 'dark', ...PHONE });
     await phone.page.goto(`/drive/folder/${plans.id}`);
     await expect(row(phone.page, 'brief.txt')).toBeVisible();
-    await expect(phone.page.getByTestId('drive-upload-fab')).toHaveCount(0);
+    await expect(phone.page.getByTestId('drive-new-fab')).toHaveCount(0);
     expect(await scrollsSideways(phone.page)).toBe(false);
     await shot(phone.page, 'viewer-phone-dark');
 
@@ -322,7 +332,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await c.page.reload();
     await expect(c.page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     await expect(row(c.page, 'brief.txt')).toBeVisible();
-    await expect(c.page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
+    await expect(c.page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await expect(c.page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
     const menu = await openMore(c.page, 'brief.txt');
     await expect(menu.getByRole('menuitem', { name: 'Download', exact: true })).toBeVisible();

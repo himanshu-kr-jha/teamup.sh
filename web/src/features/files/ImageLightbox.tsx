@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, ImageOff, LoaderCircle, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
@@ -9,7 +9,7 @@ import { useRiskyDownload } from './RiskyDownload';
 import { VirusUnscanned } from './VirusUnscanned';
 import { galleryPosition, positionLabel, swipeStep, toFetch, type GalleryImage } from './gallery';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 export type { GalleryImage };
 
@@ -163,7 +163,7 @@ export function ImageLightbox({
   };
 
   const arrow =
-    'absolute top-1/2 z-10 flex -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white h-9 w-9 sm:h-11 sm:w-11';
+    'absolute top-1/2 z-10 -translate-y-1/2 active:-translate-y-1/2 rounded-full bg-black/45 px-0 text-white ring-1 ring-white/20 ring-offset-0 backdrop-blur-sm transition-colors hover:bg-black/70 hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-0 size-9 sm:size-11 [&_svg]:size-5 sm:[&_svg]:size-6';
 
   return (
     <>
@@ -296,14 +296,14 @@ export function ImageLightbox({
                 )}
 
                 {previous && (
-                  <button type="button" aria-label="Previous image" className={cn(arrow, 'left-1.5 sm:left-3')} onClick={step(previous)}>
-                    <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-                  </button>
+                  <Button type="button" variant="ghost" aria-label="Previous image" className={cn(arrow, 'left-1.5 sm:left-3')} onClick={step(previous)}>
+                    <ChevronLeft aria-hidden="true" />
+                  </Button>
                 )}
                 {next && (
-                  <button type="button" aria-label="Next image" className={cn(arrow, 'right-1.5 sm:right-3')} onClick={step(next)}>
-                    <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-                  </button>
+                  <Button type="button" variant="ghost" aria-label="Next image" className={cn(arrow, 'right-1.5 sm:right-3')} onClick={step(next)}>
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
                 )}
               </div>
               {/* Inside the viewer, so the warning layers over it and keeps focus there. */}

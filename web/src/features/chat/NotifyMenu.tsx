@@ -1,16 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { AtSign, Bell, BellOff, Check } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import { channelsApi, type NotifyLevel } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 const LEVELS: { level: NotifyLevel; label: string; hint: string; Icon: typeof Bell }[] = [
   { level: 'all', label: 'All messages', hint: 'A sound and a notification for every message', Icon: Bell },
@@ -23,7 +23,15 @@ const LEVELS: { level: NotifyLevel; label: string; hint: string; Icon: typeof Be
  * stay whatever you choose. Only members have a choice; somebody reading a public
  * channel they have not joined is told to join first.
  */
-export function NotifyMenu({ channelId, level }: { channelId?: string; level?: NotifyLevel | null }) {
+export function NotifyMenu({
+  channelId,
+  level,
+  className,
+}: {
+  channelId?: string;
+  level?: NotifyLevel | null;
+  className?: string;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const current = LEVELS.find((l) => l.level === level) ?? LEVELS[0];
@@ -56,12 +64,12 @@ export function NotifyMenu({ channelId, level }: { channelId?: string; level?: N
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={!member}>
-        <Button variant="ghost" size="icon" aria-label={label} title={label} data-testid="notify-menu">
+        <Button variant="ghost" size="icon" aria-label={label} title={label} data-testid="notify-menu" className={className}>
           <current.Icon className={current.level === 'none' ? 'h-5 w-5 text-muted-foreground' : 'h-5 w-5'} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Notify me about</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-caption font-medium text-muted-foreground">Notify me about</DropdownMenuLabel>
         {LEVELS.map(({ level: l, label: text, hint, Icon }) => (
           <DropdownMenuItem
             key={l}
@@ -73,7 +81,7 @@ export function NotifyMenu({ channelId, level }: { channelId?: string; level?: N
             <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{text}</span>
-              <span className="block text-xs text-muted-foreground">{hint}</span>
+              <span className="block text-caption text-muted-foreground">{hint}</span>
             </span>
             <Check className={l === current.level ? 'mt-0.5 h-4 w-4 shrink-0 text-primary' : 'mt-0.5 h-4 w-4 shrink-0 opacity-0'} aria-hidden="true" />
           </DropdownMenuItem>

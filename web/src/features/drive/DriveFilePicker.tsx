@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Folder, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { formatBytes } from '@/features/storage/storage';
 import { quotaRefusal } from '@/features/storage/api';
@@ -100,14 +100,15 @@ export function DriveFilePicker({
             )}
             {folders.map((f) => (
               <li key={f.id}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => picker.goTo(f.id)}
-                  className="flex min-h-10 w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
+                  className="h-auto min-h-11 w-full min-w-0 justify-start rounded-none px-3 py-2 text-left font-normal"
                 >
-                  <Folder className="h-4 w-4 shrink-0 fill-primary/15 text-primary" aria-hidden="true" />
+                  <Folder className="shrink-0 fill-primary/15 text-primary" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                </button>
+                </Button>
               </li>
             ))}
             {files.map((f) => {

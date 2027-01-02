@@ -108,7 +108,7 @@ test.describe('companion mode', () => {
     // Everybody sees both of Alice's tiles, named, and counts her once.
     for (const page of [olivia.page, laptop.page, phone.page]) {
       await expect(tiles(page, alice)).toHaveCount(2, { timeout: 20_000 });
-      await expect(heading(page)).toContainText('In a call · 2');
+      await expect(heading(page)).toHaveAttribute('data-people', '2');
     }
     await expect(tileOf(olivia.page, alice, 'laptop')).toContainText(`${ALICE} (laptop)`);
     await expect(tileOf(olivia.page, alice, 'phone')).toContainText(`${ALICE} (phone)`);
@@ -179,7 +179,7 @@ test.describe('companion mode', () => {
     await expect(tiles(olivia.page, alice)).toHaveCount(1, { timeout: 20_000 });
     await expect(tileOf(olivia.page, alice, 'phone')).toBeVisible();
     await expect(tileOf(olivia.page, alice, 'phone')).not.toContainText('(phone)');
-    await expect(heading(olivia.page)).toContainText('In a call · 2');
+    await expect(heading(olivia.page)).toHaveAttribute('data-people', '2');
     expect((await owner.get(`/calls/${call.id}`)).status).toBe('active');
     await waitForLog(owner, call.id, 'the laptop’s session closed and the phone’s open', (l) => {
       const hers = l.sessions.filter((s) => s.userId === alice);
@@ -249,11 +249,11 @@ test.describe('companion mode', () => {
     // Each of Olivia's devices names the call after Alice, and counts two people.
     for (const page of [oLaptop.page, oPhone.page]) {
       await expect(heading(page)).toContainText(`Call with ${ALICE}`, { timeout: 20_000 });
-      await expect(heading(page)).toContainText('In a call · 2', { timeout: 20_000 });
+      await expect(heading(page)).toHaveAttribute('data-people', '2', { timeout: 20_000 });
     }
     await expect(heading(alice.page)).toContainText(`Call with ${PEOPLE.owner.name}`);
     // Alice sees both of Olivia's devices before she leaves, or she would be last out.
-    await expect(heading(alice.page)).toContainText('In a call · 2', { timeout: 20_000 });
+    await expect(heading(alice.page)).toHaveAttribute('data-people', '2', { timeout: 20_000 });
     await expect(tiles(alice.page, idOf('owner'))).toHaveCount(2, { timeout: 20_000 });
 
     // Alice hangs up. Olivia, with only her own phone, is waiting again, not in a call of two.
@@ -330,7 +330,7 @@ test.describe('companion mode', () => {
     await olivia.page.waitForTimeout(2000);
     const after = await tiles(olivia.page, alice).evaluateAll((els) => els.map((e) => e.getAttribute('data-identity')).sort());
     expect(after).toEqual(before);
-    await expect(heading(olivia.page)).toContainText('In a call · 2');
+    await expect(heading(olivia.page)).toHaveAttribute('data-people', '2');
 
     for (const s of [phone, laptop, olivia]) await leaveCall(s.page);
     await owner.dispose();
@@ -382,7 +382,7 @@ test.describe('companion mode', () => {
     await expect(guest.page.getByText(`${ALICE} (phone)`, { exact: true })).toBeVisible();
     await expect(guest.page.getByText(/ · 3$/)).toBeVisible();
     await expect(olivia.page.getByText('Gita Guest (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
-    await expect(heading(olivia.page)).toContainText('In a call · 3');
+    await expect(heading(olivia.page)).toHaveAttribute('data-people', '3');
     await guest.page.screenshot({ path: `${SHOTS}/guest-view.png` });
 
     await guest.page.getByRole('button', { name: 'Leave' }).click();

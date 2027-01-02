@@ -1,5 +1,6 @@
 import { format, isSameDay, isSameMonth } from 'date-fns';
 
+import { Button } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
 import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
 import { itemKey, itemLabel, itemsOnDay, type CalendarItem } from './layout';
@@ -13,9 +14,9 @@ const SHOWN_PER_DAY = 3;
 
 const KIND_DOT: Record<CalendarItem['kind'], string> = {
   busy: 'bg-primary',
-  focus: 'bg-amber-500',
-  open: 'bg-emerald-500',
-  entry: 'bg-violet-500',
+  focus: 'bg-warning',
+  open: 'bg-success',
+  entry: 'bg-foreground/50',
 };
 
 /** A hollow dot for an invitation by mail that does not yet take the time. */
@@ -57,7 +58,7 @@ export function MonthGrid({
   const weeks = days.length / 7;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto" data-testid="month-grid">
-      <div className="grid shrink-0 grid-cols-7 border-b border-border text-center text-xs font-medium text-muted-foreground">
+      <div className="grid shrink-0 grid-cols-7 border-b border-border text-center text-caption font-medium text-muted-foreground">
         {days.slice(0, 7).map((d) => (
           <div key={d.toISOString()} className="py-2">
             <span className="hidden sm:inline">{format(d, 'EEE')}</span>
@@ -95,15 +96,15 @@ export function MonthGrid({
               data-day={format(day, 'yyyy-MM-dd')}
             >
               {/* The whole day is a way into it, under whatever it lists. */}
-              <button
-                type="button"
-                className="absolute inset-0 hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none"
+              <Button
+                variant="ghost"
+                className="absolute inset-0 h-auto rounded-none hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:ring-inset focus-visible:ring-offset-0 active:translate-y-0 coarse:after:content-none"
                 onClick={() => onOpenDay(day)}
                 aria-label={`Open ${format(day, 'EEEE, MMMM d')}`}
               />
               <span
                 className={cn(
-                  'pointer-events-none relative flex h-6 w-6 items-center justify-center self-start rounded-full text-xs tabular-nums',
+                  'pointer-events-none relative flex size-6 items-center justify-center self-start rounded-full text-caption font-medium tabular-nums',
                   today ? 'bg-primary font-semibold text-primary-foreground' : inMonth ? 'text-foreground' : 'text-muted-foreground'
                 )}
               >
@@ -118,7 +119,7 @@ export function MonthGrid({
                       key={`${mark.kind}-${mark.from}`}
                       className={cn(
                         'h-1.5 w-1.5 rounded-[1px]',
-                        mark.kind === 'holiday' ? 'bg-pink-500' : mark.asked ? 'border border-slate-400' : 'bg-slate-400'
+                        mark.kind === 'holiday' ? 'bg-destructive' : mark.asked ? 'border border-muted-foreground' : 'bg-muted-foreground'
                       )}
                     />
                   ))}
@@ -147,10 +148,10 @@ export function MonthGrid({
                 ))}
                 {itemsShown.map((item, i) => (
                   <li key={itemKey(item, i)}>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
                       onClick={() => onSelect(item)}
-                      className="pointer-events-auto flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent"
+                      className="pointer-events-auto h-auto w-full min-w-0 justify-start gap-1 rounded px-1 py-0.5 text-left text-caption font-normal active:translate-y-0 coarse:after:content-none"
                       data-testid="month-item"
                     >
                       <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass(item))} aria-hidden="true" />
@@ -160,18 +161,18 @@ export function MonthGrid({
                         </span>
                       )}
                       <span className="min-w-0 truncate">{itemLabel(item)}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
                 {hidden > 0 && (
                   <li>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
                       onClick={() => onOpenDay(day)}
-                      className="pointer-events-auto w-full rounded px-1 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="pointer-events-auto h-auto w-full justify-start rounded px-1 py-0.5 text-left text-caption font-medium text-muted-foreground active:translate-y-0 coarse:after:content-none"
                     >
                       +{hidden} more
-                    </button>
+                    </Button>
                   </li>
                 )}
               </ul>

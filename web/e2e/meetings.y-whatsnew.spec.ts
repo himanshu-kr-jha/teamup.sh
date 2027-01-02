@@ -1,4 +1,5 @@
 import { expect, test } from './support/fixtures';
+import { accountEntry } from './support/frame';
 import { sql } from './support/meetings';
 import { LATEST, RELEASES } from '../src/features/whatsnew/releases';
 
@@ -45,8 +46,7 @@ test.describe("what's new", () => {
   test('is in the menu under your picture, and fits a phone', async ({ as }) => {
     const pat = await as('pat', { width: 390, height: 800 });
     await pat.page.goto('/chat');
-    await pat.page.getByRole('button', { name: 'User menu' }).click();
-    await pat.page.getByRole('menuitem', { name: 'What’s new' }).click();
+    await (await accountEntry(pat.page, 'What’s new')).click();
     await expect(pat.page).toHaveURL(/\/whats-new$/);
     await expect(pat.page.getByTestId('whats-new-release').first()).toBeVisible();
     expect(await pat.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

@@ -1,7 +1,8 @@
 import { Repeat as RepeatIcon } from 'lucide-react';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
+import { Button } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
 import { DAY_NAMES, availableKind, describeRepeat, picksDays, repeatChoices, repeatOf, type EndKind, type RepeatKind } from './recurrence';
 
@@ -62,9 +63,11 @@ export function RepeatControl({
               const day = i + 1;
               const on = draft.weekdays.includes(day);
               return (
-                <button
+                <Button
                   key={name}
                   type="button"
+                  variant="outline"
+                  size="icon"
                   aria-pressed={on}
                   aria-label={name}
                   title={name}
@@ -72,12 +75,12 @@ export function RepeatControl({
                     set({ weekdays: on ? draft.weekdays.filter((d) => d !== day) : [...draft.weekdays, day].sort((a, b) => a - b) })
                   }
                   className={cn(
-                    'h-9 w-9 rounded-full border text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:bg-accent'
+                    'rounded-full text-small shadow-none',
+                    on ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : 'border-input'
                   )}
                 >
                   {name[0]}
-                </button>
+                </Button>
               );
             })}
           </div>

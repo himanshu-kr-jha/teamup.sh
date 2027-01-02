@@ -1,13 +1,13 @@
 import { useEffect, useState, type SVGProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, Check, CircleCheck, Copy, ExternalLink, LoaderCircle, RefreshCw, Unplug } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { integrationsApi, type CodeConnection } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -112,7 +112,7 @@ export function BitbucketMark({ small }: { small?: boolean } = {}) {
     <span
       className={cn(
         'flex shrink-0 items-center justify-center rounded bg-[#2684FF] font-bold text-white',
-        small ? 'h-3.5 w-3.5 text-[8px]' : 'h-5 w-5 text-[11px]'
+        small ? 'h-3.5 w-3.5 text-tiny' : 'h-5 w-5 text-caption'
       )}
       aria-hidden="true"
     >
@@ -175,7 +175,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
         <GithubMark className="h-5 w-5" aria-hidden="true" />
         <CardTitle className="text-base">GitHub</CardTitle>
         {connection.status === 'active' && (
-          <span className="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-600">
+          <span className="ml-auto flex items-center gap-1 text-xs font-medium text-success">
             <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Connected
           </span>
@@ -194,7 +194,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
               <li>Choose the repositories TeamUp may see, and Install.</li>
             </ol>
             {lost && (
-              <div role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              <div role="alert" className="flex gap-2 rounded-md border border-warning/25 bg-warning-subtle p-3 text-warning-subtle-foreground">
                 <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="space-y-1">
                   <p className="font-medium">GitHub made the app, but TeamUp could not take its keys.</p>
@@ -245,7 +245,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
               )}
             </p>
             {connection.lastError && (
-              <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              <p role="alert" className="flex gap-2 rounded-md border border-warning/25 bg-warning-subtle p-2 text-warning-subtle-foreground">
                 <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {connection.lastError}
               </p>
@@ -295,10 +295,12 @@ function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-center gap-1 rounded-md border border-border bg-muted/40 py-1 pl-2 pr-1">
       <code className="min-w-0 flex-1 truncate text-xs" title={value}>{value}</code>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         aria-label={`Copy ${label}`}
-        className="flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="h-6 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
         onClick={() => {
           void navigator.clipboard.writeText(value).then(() => {
             setCopied(true);
@@ -306,9 +308,9 @@ function CopyField({ label, value }: { label: string; value: string }) {
           });
         }}
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+        {copied ? <Check className="text-success" aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copied ? 'Copied' : 'Copy'}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -372,7 +374,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
         <BitbucketMark />
         <CardTitle className="text-base">Bitbucket</CardTitle>
         {connection.status === 'active' && (
-          <span className="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-600">
+          <span className="ml-auto flex items-center gap-1 text-xs font-medium text-success">
             <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Connected
           </span>
@@ -448,7 +450,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
               {connection.repositories === 1 ? '1 repository' : `${connection.repositories} repositories`}.
             </p>
             {connection.lastError && (
-              <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              <p role="alert" className="flex gap-2 rounded-md border border-warning/25 bg-warning-subtle p-2 text-warning-subtle-foreground">
                 <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {connection.lastError}
               </p>

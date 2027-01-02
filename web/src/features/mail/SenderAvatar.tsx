@@ -3,7 +3,7 @@ import { useBranding } from '@/features/branding/useBranding';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
 import { personLabel, type Person } from './list';
-import { logoBox, senderLook } from './senders';
+import { logoBox, senderLook, senderTint } from './senders';
 
 /** TeamUp's own mark, the app's icon, for an organization that has no logo yet. */
 const TEAMUP_MARK = '/favicon.svg';
@@ -26,13 +26,16 @@ export function SenderAvatar({ person, className, fallbackClassName }: { person:
       </span>
     );
   }
+  // Initials sit on the sender's own soft colour, a machine's in a rounded square (MailMain board).
+  const { tint, shape } = senderTint(person);
+  const square = shape === 'square' && look.kind !== 'picture';
   return (
-    <span data-testid="mail-sender-avatar" data-look={look.kind} aria-hidden="true" className={cn('flex shrink-0', size)}>
+    <span data-testid="mail-sender-avatar" data-look={look.kind} data-shape={square ? 'square' : 'round'} aria-hidden="true" className={cn('flex shrink-0', size)}>
       <UserAvatar
         name={personLabel(person) || '?'}
         src={look.kind === 'picture' ? look.src : undefined}
-        className="h-full w-full"
-        fallbackClassName={cn('text-xs', fallbackClassName)}
+        className={cn('h-full w-full', square && 'rounded-lg')}
+        fallbackClassName={cn('text-xs font-bold text-foreground', tint, square && 'rounded-lg', fallbackClassName)}
         decorative
       />
     </span>

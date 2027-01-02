@@ -9,11 +9,13 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dropdown-menu';
+import { useToast } from '@teamup/ui/use-toast';
 import { PERMS, can } from '@/shared/permissions';
 import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
+import { Button } from '@teamup/ui/button';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import {
   LOOKS,
   applyCameraEffects,
@@ -215,9 +217,10 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={!supported}>
-        <button
+        <Button
           type="button"
-          className={variant === 'call' ? 'lk-button' : previewButtonClass(on)}
+          variant={variant === 'call' ? 'secondary' : 'ghost'}
+          className={variant === 'call' ? controlClass(on ? 'active' : 'normal') : previewButtonClass(on)}
           aria-label={label}
           title={label}
           aria-pressed={on}
@@ -225,7 +228,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
           data-testid="background-effects"
         >
           {busy ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -235,7 +238,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
           'w-[18.5rem] overflow-y-auto p-2',
           // Over the preview it may open downwards, into whatever room is left below.
           variant === 'call'
-            ? 'max-h-[min(40rem,calc(100dvh-6rem))]'
+            ? cn(CALL_SURFACE, 'max-h-[min(40rem,calc(100dvh-6rem))]')
             : 'max-h-[min(40rem,calc(var(--radix-dropdown-menu-content-available-height)-0.5rem))]'
         )}
         aria-label="Background effects"
@@ -328,7 +331,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
             </div>
           </>
         )}
-        <p className="px-1 pt-2 text-[11px] leading-snug text-muted-foreground">
+        <p className="px-1 pt-2 text-caption leading-snug text-muted-foreground">
           Done on this device, before your video is sent. Others see the result.
         </p>
       </DropdownMenuContent>
@@ -418,7 +421,7 @@ function EffectsPreview({ track }: { track: LocalVideoTrack }) {
 
   return (
     <div
-      className="relative mb-2 aspect-video overflow-hidden rounded-md bg-slate-900 ring-1 ring-border"
+      className="relative mb-2 aspect-video overflow-hidden rounded-md bg-muted ring-1 ring-border"
       data-testid="background-preview"
       role="img"
       aria-label="Preview of your camera"
@@ -434,7 +437,7 @@ function EffectsPreview({ track }: { track: LocalVideoTrack }) {
         className="absolute inset-0 h-full w-full object-cover opacity-0 data-[shown=true]:opacity-100"
       />
       {busy && (
-        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-white backdrop-blur">
           <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
           Getting it ready…
         </span>
@@ -457,13 +460,14 @@ function afterFrame(video: HTMLVideoElement, then: () => void) {
 export function previewButtonClass(on: boolean, alarm = false): string {
   return cn(
     'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40',
-    'disabled:cursor-not-allowed disabled:opacity-50',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+    'disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-5',
+    // The preview is drawn dark (PreJoinScreen), so these are the dark tokens.
     alarm
-      ? 'border-transparent bg-red-600 text-white hover:bg-red-700'
+      ? 'border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90'
       : on
-        ? 'border-transparent bg-white text-slate-900 hover:bg-white/90'
-        : 'border-white/25 bg-black/55 text-white backdrop-blur hover:bg-black/70'
+        ? 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90'
+        : 'border-border/60 bg-background/70 text-foreground backdrop-blur hover:bg-background/90'
   );
 }
 
@@ -482,7 +486,7 @@ function CompanyThumb({ theme }: { theme: CompanyTheme }) {
       live = false;
     };
   }, [key]);
-  if (!picture || picture.key !== key) return <span className={cn('block h-full w-full', theme === 'dark' ? 'bg-slate-900' : 'bg-slate-100')} />;
+  if (!picture || picture.key !== key) return <span className={cn('block h-full w-full', theme === 'dark' ? 'bg-foreground/90' : 'bg-muted')} />;
   return <img src={picture.src} alt="" className="h-full w-full object-cover" draggable={false} />;
 }
 
@@ -529,7 +533,7 @@ function Tile({
           </span>
         )}
       </span>
-      <span className="truncate px-0.5 text-center text-[11px] leading-tight text-foreground">{label}</span>
+      <span className="truncate px-0.5 text-center text-caption leading-tight text-foreground">{label}</span>
     </DropdownMenuItem>
   );
 }

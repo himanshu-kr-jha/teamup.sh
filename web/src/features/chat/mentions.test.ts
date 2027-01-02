@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertMention, mentionQuery, mentionsPerson, resolveHandle, splitMentions, suggestPeople } from './mentions';
+import { insertMention, mentionQuery, mentionsPerson, resolveHandle, splitMentions, startMention, suggestPeople } from './mentions';
 
 const people = [
   { id: 'a', name: 'Alice Archer', email: 'alice@e2e.test' },
@@ -63,5 +63,18 @@ describe('mentionsPerson', () => {
     expect(mentionsPerson('@bob have a look', alice)).toBe(false);
     expect(mentionsPerson('write to alice@e2e.test', alice)).toBe(false);
     expect(mentionsPerson('alice, have a look', alice)).toBe(false);
+  });
+});
+
+describe('the @ button in the message box', () => {
+  it('puts an @ where the caret is, with a space before it after a word', () => {
+    expect(startMention('', 0, 0)).toEqual({ text: '@', caret: 1 });
+    expect(startMention('thanks', 6, 6)).toEqual({ text: 'thanks @', caret: 8 });
+    expect(startMention('thanks ', 7, 7)).toEqual({ text: 'thanks @', caret: 8 });
+    expect(startMention('hi there', 2, 2)).toEqual({ text: 'hi @ there', caret: 4 });
+  });
+
+  it('replaces what is selected, as typing would', () => {
+    expect(startMention('ask Bob now', 4, 7)).toEqual({ text: 'ask @ now', caret: 5 });
   });
 });

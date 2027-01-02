@@ -15,8 +15,8 @@ export function branchFor(key: string, title: string): string {
 
 /** How a pull request's state is shown: its word, its mark and its colours. */
 export const PR_STATE: Record<CodePullRequest['state'], { label: string; icon: typeof GitPullRequest; tone: string }> = {
-  open: { label: 'Open', icon: GitPullRequest, tone: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50' },
+  open: { label: 'Open', icon: GitPullRequest, tone: 'text-success-subtle-foreground bg-success-subtle' },
   draft: { label: 'Draft', icon: GitPullRequestDraft, tone: 'text-muted-foreground bg-muted' },
-  merged: { label: 'Merged', icon: GitMerge, tone: 'text-violet-600 bg-violet-50 dark:bg-violet-950/50' },
-  closed: { label: 'Closed', icon: GitPullRequestClosed, tone: 'text-red-600 bg-red-50 dark:bg-red-950/50' },
+  merged: { label: 'Merged', icon: GitMerge, tone: 'text-info-subtle-foreground bg-info-subtle' },
+  closed: { label: 'Closed', icon: GitPullRequestClosed, tone: 'text-destructive-subtle-foreground bg-destructive-subtle' },
 };

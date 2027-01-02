@@ -1,9 +1,9 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, EllipsisVertical, Lock } from 'lucide-react';
+import { Calendar, Check, EllipsisVertical, Lock } from 'lucide-react';
 import { previewText } from '@/shared/richText/format';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { QuickLookMenuItem } from './detail/QuickLook';
 import { cn } from '@/shared/utils/cn';
 import { NEWS_EDGE, TaskNewsMark, useHasNews } from '@/features/notifications/TaskNewsMark';
@@ -18,6 +18,10 @@ import { MINE_WORDS, ownKinds, type Mine } from './boardFilters';
 import { PRIORITY_WORDS, STATUSES, type BoardDisplay, type CardField, type Priority } from './boardState';
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
+import { gestureOf, HOLD_MS, swipeDone, type Gesture } from './phoneGestures';
+import { PRIORITY_TEXT, PriorityIcon } from './PriorityIcon';
+
+export { PriorityIcon };
 
 export interface BoardTask {
   id: string;
@@ -54,14 +58,6 @@ export interface BoardTask {
  */
 export type CardMarks = 'own' | 'how' | 'none';
 
-/** A priority as a coloured dot, so it reads at a glance without another pill. */
-export const PRIORITY_DOT: Record<Priority, string> = {
-  urgent: 'bg-red-500',
-  high: 'bg-orange-500',
-  medium: 'bg-blue-500',
-  low: 'bg-gray-400 dark:bg-gray-500',
-};
-
 export function PriorityMark({ priority, className, word = true }: { priority: Priority; className?: string; word?: boolean }) {
   return (
     <span
@@ -69,7 +65,7 @@ export function PriorityMark({ priority, className, word = true }: { priority: P
       title={word ? undefined : `${PRIORITY_WORDS[priority]} priority`}
       data-testid="task-priority"
     >
-      <span className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[priority])} aria-hidden />
+      <PriorityIcon priority={priority} />
       {word ? PRIORITY_WORDS[priority] : <span className="sr-only">{PRIORITY_WORDS[priority]} priority</span>}
     </span>
   );
@@ -101,13 +97,21 @@ export function TaskActions({
   task,
   onUpdate,
   className,
+  open,
+  onOpenChange,
+  onSelectSeveral,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
   className?: string;
+  /** Opened from outside too: a press and hold on a phone's row. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Starts picking several tasks, this one first: a phone's way to the bar. */
+  onSelectSeveral?: () => void;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -128,6 +132,7 @@ export function TaskActions({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        {onSelectSeveral && <DropdownMenuItem onSelect={onSelectSeveral}>Select several</DropdownMenuItem>}
         <QuickLookMenuItem task={task} />
         <DropdownMenuItem asChild>
           <Link to={`/tasks/${task.id}`}>
@@ -185,7 +190,7 @@ export function TaskCard({
           userId={task.assigneeId}
           name={task.assigneeName}
           className={compact ? 'h-5 w-5' : 'h-6 w-6'}
-          fallbackClassName={cn('text-[9px]', own.length > 0 && 'text-foreground')}
+          fallbackClassName={cn('text-tiny', own.length > 0 && 'text-foreground')}
           decorative
         />
         <span className="sr-only">Assigned to {task.assigneeName}</span>
@@ -216,14 +221,14 @@ export function TaskCard({
 
   const keyLine: ReactNode = (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      {task.key && <span className="shrink-0 font-mono">{task.key}</span>}
+      {task.key && <span className="shrink-0 tabular-nums">{task.key}</span>}
       {locked && (
         <span className="inline-flex shrink-0" title="You cannot change this task">
           <Lock className="h-3 w-3" aria-hidden />
           <span className="sr-only">You cannot change this task</span>
         </span>
       )}
-      {type && <span className="shrink-0 rounded border border-border px-1 text-[11px] capitalize leading-4">{type}</span>}
+      {type && <span className="shrink-0 rounded border border-border px-1 text-caption capitalize leading-4">{type}</span>}
       {how.length > 0 && (
         <span id={howId} className="min-w-0 truncate" data-testid="task-mine">
           {how.map((m) => MINE_WORDS[m]).join(', ')}
@@ -241,7 +246,7 @@ export function TaskCard({
       >
         <div className="flex min-w-0 items-center gap-2">
           {priority}
-          {task.key && <span className="shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>}
+          {task.key && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{task.key}</span>}
           {title}
           <TaskNewsMark taskId={task.id} className="max-w-[8.5rem] shrink-0" />
           <span className="ml-auto flex shrink-0 items-center gap-2">
@@ -273,7 +278,7 @@ export function TaskCard({
             task={task}
             onUpdate={onUpdate}
            
-            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:[@media(hover:hover)]:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
           />
         </span>
       </div>
@@ -290,9 +295,9 @@ export function TaskCard({
         <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="task-footer">
           <span className="flex min-w-0 max-w-full items-center gap-1">
             {has('labels') &&
-              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-[11px]" />)}
+              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-caption" />)}
             {has('labels') && more > 0 && (
-              <span className="shrink-0 text-[11px] text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
+              <span className="shrink-0 text-caption text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
                 +{more}
               </span>
             )}
@@ -308,6 +313,190 @@ export function TaskCard({
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+
+/**
+ * A task on a phone, as a row of the list rather than a card: the title,
+ * then its priority in words, key and due date on one line, and the
+ * assignee's picture on the right. Swiping it right marks it done; pressing
+ * and holding opens its menu, where its status changes. The menu's button is
+ * there for a keyboard and a screen reader, out of sight until it has focus.
+ */
+export function PhoneTaskRow({
+  task,
+  onUpdate,
+  marks = 'none',
+  presence,
+  display,
+  selection,
+}: {
+  task: BoardTask;
+  onUpdate: (data: { id: string; data: { status: string } }) => void;
+  marks?: CardMarks;
+  presence?: ReturnType<typeof usePresence>;
+  display: Pick<BoardDisplay, 'size' | 'fields'>;
+  /**
+   * Picking several tasks for the bar: started from the row's menu; while
+   * picking, a tap or a hold picks the row rather than opening it.
+   */
+  selection?: { selecting: boolean; selected: boolean; onToggle: () => void; onStart: () => void };
+}) {
+  const has = (f: CardField) => display.fields.includes(f);
+  const selecting = !!selection?.selecting;
+  const own = marks === 'own' ? ownKinds(task.mine) : [];
+  const how: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
+  const due = has('due') ? dueLabel(task) : null;
+  const assignee = presence?.personOf(task.assigneeId);
+  const news = useHasNews(task.id);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dx, setDx] = useState(0);
+  const finger = useRef<{ x: number; y: number; t: number; gesture: Gesture; timer: number } | null>(null);
+  const swallowClick = useRef(false);
+  const canSwipe = !selecting && task.status !== 'done' && task.can?.edit !== false;
+  const stop = () => {
+    if (finger.current) window.clearTimeout(finger.current.timer);
+    finger.current = null;
+  };
+
+  return (
+    <div
+      className="relative overflow-hidden touch-pan-y select-none [-webkit-touch-callout:none]"
+      data-testid="phone-row"
+      onPointerDown={(e) => {
+        // Its menu is drawn elsewhere in the page but is still this row's child to React.
+        if (e.pointerType === 'mouse' || e.button !== 0 || !e.currentTarget.contains(e.target as Node)) return;
+        const timer = window.setTimeout(() => {
+          const f = finger.current;
+          if (!f || f.gesture !== 'pending') return;
+          f.gesture = 'hold';
+          swallowClick.current = true;
+          if (selecting) selection?.onToggle();
+          else setMenuOpen(true);
+        }, HOLD_MS);
+        finger.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, gesture: 'pending', timer };
+      }}
+      onPointerMove={(e) => {
+        const f = finger.current;
+        if (!f) return;
+        const moved = e.clientX - f.x;
+        if (f.gesture === 'pending') {
+          const g = gestureOf({ dx: moved, dy: e.clientY - f.y, ms: e.timeStamp - f.t });
+          if (g === 'pending') return;
+          window.clearTimeout(f.timer);
+          f.gesture = g === 'swipe' && !canSwipe ? 'scroll' : g;
+          if (f.gesture === 'swipe') e.currentTarget.setPointerCapture?.(e.pointerId);
+        }
+        if (f.gesture === 'swipe') setDx(Math.max(0, moved));
+      }}
+      onPointerUp={(e) => {
+        const f = finger.current;
+        // The click a lifted finger makes is the gesture's, not a tap; none may come, so it is only waited for briefly.
+        if (f?.gesture === 'hold') window.setTimeout(() => (swallowClick.current = false), 400);
+        if (f?.gesture === 'swipe') {
+          swallowClick.current = true;
+          window.setTimeout(() => (swallowClick.current = false), 400);
+          if (swipeDone(e.clientX - f.x, e.currentTarget.offsetWidth)) onUpdate({ id: task.id, data: { status: 'done' } });
+        }
+        setDx(0);
+        stop();
+      }}
+      onPointerCancel={() => {
+        setDx(0);
+        stop();
+      }}
+      onClickCapture={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (swallowClick.current) {
+          swallowClick.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // While picking, a tap picks; the box does that itself.
+        if (selecting && !(e.target as HTMLElement).closest('input[type="checkbox"]')) {
+          e.preventDefault();
+          e.stopPropagation();
+          selection?.onToggle();
+        }
+      }}
+      // A long press on a link would open the phone's own link menu over ours.
+      onContextMenu={(e) => e.currentTarget.contains(e.target as Node) && (e.nativeEvent as PointerEvent).pointerType !== 'mouse' && e.preventDefault()}
+    >
+      {dx > 0 && (
+        <div className="absolute inset-0 flex items-center gap-2 bg-success pl-4 text-sm font-semibold text-success-foreground" aria-hidden="true">
+          <Check className="size-5" />
+          Done
+        </div>
+      )}
+      <div
+        data-testid="task-card"
+        data-task-id={task.id}
+        style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        className={cn(
+          'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background px-4 py-3 transition-transform',
+          dx && 'transition-none',
+          own.length > 0 && OWN_CARD,
+          news && 'bg-warning-subtle/40',
+          selection?.selected && 'bg-primary-subtle/60'
+        )}
+      >
+        {selecting && (
+          <input
+            type="checkbox"
+            className="size-5 shrink-0 rounded border-border accent-primary"
+            checked={!!selection?.selected}
+            onChange={() => selection?.onToggle()}
+            aria-label={`Select ${task.key ? `${task.key} ` : ''}${task.title}`}
+            data-testid="task-select"
+          />
+        )}
+        <div className="min-w-0 flex-1">
+          <TaskNewsMark taskId={task.id} className="mb-1 flex w-fit" />
+          <Link
+            to={`/tasks/${task.id}`}
+            tabIndex={-1}
+            draggable={false}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="block truncate text-body font-medium leading-snug"
+            title={task.title}
+          >
+            {task.title}
+          </Link>
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground" data-testid="task-meta">
+            {has('priority') && (
+              <span className={cn('font-semibold', PRIORITY_TEXT[task.priority])} data-testid="task-priority">
+                {PRIORITY_WORDS[task.priority]}
+              </span>
+            )}
+            {task.key && <span className="tabular-nums">{task.key}</span>}
+            {due && (
+              <span className={cn('whitespace-nowrap tabular-nums', due.overdue && DANGER_TEXT)} data-testid="task-due">
+                {due.text}
+              </span>
+            )}
+            {how.length > 0 && <span data-testid="task-mine">{how.map((m) => MINE_WORDS[m]).join(', ')}</span>}
+          </p>
+          {task.status === 'blocked' && <BlockedLine task={task} className="mt-0.5 line-clamp-1" />}
+        </div>
+        {has('assignee') && task.assigneeName && (
+          <span className="relative inline-flex shrink-0" title={task.assigneeName} data-testid="task-assignee">
+            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
+            <span className="sr-only">Assigned to {task.assigneeName}</span>
+            {assignee && <PresenceDot status={assignee.status} note={assignee.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-background" />}
+          </span>
+        )}
+        <TaskActions
+          task={task}
+          onUpdate={onUpdate}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          onSelectSeveral={selection && !selecting ? selection.onStart : undefined}
+          className="pointer-events-none absolute right-0 top-1/2 size-9 -translate-y-1/2 bg-background opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:opacity-0"
+        />
+      </div>
     </div>
   );
 }

@@ -33,11 +33,12 @@ import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { putBlob } from '@/features/files/useUpload';
 import { assertContentMatches, contentRefusal } from '@/features/files/contentCheck';
-import { Button } from '@/shared/components/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { controlClass } from './controlLook';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import {
   MAX_CHAT_MESSAGE,
@@ -50,6 +51,8 @@ import {
   unreadCount,
 } from './meetingChatModel';
 import { personOf } from './devices';
+import { useCloseMore } from './CallBar';
+import { CallPanelTabs, MeetingInfoPanel, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
 
 /**
  * A meeting's own chat, beside the video, as in a video meeting's side panel:
@@ -270,32 +273,38 @@ function countLabel(n: number) {
 }
 
 /** The button among the call controls that opens and closes the chat. */
-export function MeetingChatButton() {
+export function MeetingChatButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
   const chat = useChat();
+  const closeMore = useCloseMore();
   if (!chat) return null;
   const { open, setOpen, unread } = chat;
   const label = open ? 'Close the chat' : unread ? `Open the chat, ${unread} new` : 'Open the chat';
   return (
-    <button
+    <Button
       type="button"
-      className="lk-button relative"
+      variant="secondary"
+      // Beside People at the right of the bar it is 40 px, as CallGrid draws it.
+      className={cn(controlClass(open ? 'active' : 'normal'), size === 'sm' && 'size-10 [&_svg]:size-[18px]')}
       aria-label={label}
       aria-pressed={open}
       {...shortcutHint('call.chat', open ? 'Close the chat' : 'Chat with everyone')}
-      onClick={() => setOpen(!open)}
+      onClick={() => {
+        setOpen(!open);
+        closeMore();
+      }}
       data-testid="meeting-chat-button"
     >
-      <MessageSquareText className="h-5 w-5" aria-hidden="true" />
+      <MessageSquareText aria-hidden="true" />
       {unread > 0 && !open && (
         <span
-          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground"
+          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold leading-none text-primary-foreground"
           data-testid="meeting-chat-unread"
           aria-hidden="true"
         >
           {countLabel(unread)}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -305,7 +314,7 @@ export function UnreadChatMark() {
   if (!unread) return null;
   return (
     <span
-      className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground"
+      className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold leading-none text-primary-foreground"
       aria-label={`${unread} new in the chat`}
       data-testid="meeting-chat-unread-compact"
     >
@@ -321,12 +330,27 @@ export function UnreadChatMark() {
  */
 export function StageWithChat({ children }: { children: ReactNode }) {
   const chat = useChat();
+  const people = usePeoplePanel();
+  // One column at a time: opening the people closes the chat, and the other way round.
+  // The people or the meeting's info: either is the column.
+  const peopleOpen = !!people?.view;
+  const chatOpen = !!chat?.open;
+  const setChatOpen = chat?.setOpen;
+  const setPeopleOpen = people?.setOpen;
+  useEffect(() => {
+    if (peopleOpen && setChatOpen) setChatOpen(false);
+  }, [peopleOpen, setChatOpen]);
+  useEffect(() => {
+    if (chatOpen && setPeopleOpen) setPeopleOpen(false);
+  }, [chatOpen, setPeopleOpen]);
   return (
-    <div className="relative flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0 lg:pb-0">
       <div className="relative min-w-0 flex-1">
         {children}
-        {chat && !chat.open && chat.preview && <ChatPreview message={chat.preview} onOpen={() => chat.setOpen(true)} onDismiss={chat.dismissPreview} />}
+        {chat && !chat.open && !peopleOpen && chat.preview && <ChatPreview message={chat.preview} onOpen={() => chat.setOpen(true)} onDismiss={chat.dismissPreview} />}
       </div>
+      {people?.view === 'people' && <PeoplePanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
+      {people?.view === 'info' && <MeetingInfoPanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
       {chat?.open && <ChatPanel chat={chat} />}
     </div>
   );
@@ -340,21 +364,21 @@ function ChatPreview({ message, onOpen, onDismiss }: { message: MeetingChatMessa
       className="absolute bottom-3 right-3 z-10 flex w-[min(20rem,calc(100%-1.5rem))] items-start gap-2 rounded-lg border border-border bg-background p-3 text-left text-foreground shadow-lg"
       data-testid="meeting-chat-preview"
     >
-      <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
-        <span className="block truncate text-sm font-medium">
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto min-w-0 flex-1 shrink flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent"
+        onClick={onOpen}
+      >
+        <span className="block w-full truncate text-sm font-medium">
           {message.senderName}
           {message.guest && <span className="font-normal text-muted-foreground"> (guest)</span>}
         </span>
         <span className="line-clamp-2 break-anywhere text-sm text-muted-foreground">{previewText(message)}</span>
-      </button>
-      <button
-        type="button"
-        className="-m-1 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-        aria-label="Dismiss"
-        onClick={onDismiss}
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
+      <IconButton label="Dismiss" size="sm" className="-m-1 text-muted-foreground" onClick={onDismiss}>
+        <X aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }
@@ -508,6 +532,7 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
 
 function ChatPanel({ chat }: { chat: ChatState }) {
   const { messages, loaded, me, setOpen } = chat;
+  const people = usePeoplePanel();
   const list = useRef<HTMLOListElement>(null);
   const panel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLDivElement>(null);
@@ -552,15 +577,20 @@ function ChatPanel({ chat }: { chat: ChatState }) {
     <aside
       ref={panel}
       aria-label="Meeting chat"
-      className="absolute inset-0 z-20 flex flex-col bg-background text-foreground lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:border-l lg:border-border"
+      className={SIDE_PANEL_CLASS}
       data-testid="meeting-chat"
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">In-call messages</h2>
-        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close the chat" onClick={() => setOpen(false)}>
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+      {/* In a member's call the chat is a tab beside the people (the Call board). */}
+      {people ? (
+        <CallPanelTabs active="chat" chatUnread={0} onChat={() => undefined} onClose={() => setOpen(false)} />
+      ) : (
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">In-call messages</h2>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close the chat" onClick={() => setOpen(false)}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
       <p className="shrink-0 border-b border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
         Everyone in the call can see these, guests included. They stay with the call afterwards.
       </p>
@@ -769,14 +799,9 @@ function Composer({
               </>
             )}
           </span>
-          <button
-            type="button"
-            className="-m-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label="Dismiss"
-            onClick={uploads.dismissProblem}
-          >
-            <X className="h-3 w-3" aria-hidden="true" />
-          </button>
+          <IconButton label="Dismiss" size="sm" className="-m-1.5 size-6 text-muted-foreground [&_svg]:size-3" onClick={uploads.dismissProblem}>
+            <X aria-hidden="true" />
+          </IconButton>
         </p>
       )}
     </form>
@@ -842,7 +867,7 @@ function ChatBubble({
         <time
           dateTime={m.createdAt}
           title={formatDate(m.createdAt)}
-          className={cn('mt-0.5 block text-right text-[10px] leading-none tabular-nums', mine ? 'text-primary-foreground/75' : 'text-muted-foreground')}
+          className={cn('mt-0.5 block text-right text-tiny leading-none tabular-nums', mine ? 'text-primary-foreground/75' : 'text-muted-foreground')}
         >
           {formatTime(m.createdAt)}
         </time>

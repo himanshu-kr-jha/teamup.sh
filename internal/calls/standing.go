@@ -56,6 +56,11 @@ type StandingMeeting struct {
 	// TakeNotes is whether the note-taker takes notes in each day's call;
 	// empty is the organization's default.
 	TakeNotes *bool `json:"takeNotes,omitempty"`
+	// TakeAttendance is whether anybody is marked present or absent. Off, the
+	// room, its ring, its notes and its schedule are the same, and the camera
+	// rule, the join window, field work and leave have nothing to count towards.
+	// It is kept with each schedule, so switching it never rewrites a day before.
+	TakeAttendance bool `json:"takeAttendance"`
 	// Audience is who it is for. InAudience and CanManage are for whoever asked:
 	// whether they may join it, and change or archive it.
 	Audience   *Audience `json:"audience,omitempty"`
@@ -65,11 +70,11 @@ type StandingMeeting struct {
 	audienceKind string
 }
 
-const standingColumns = `id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, archived_at, created_at, audience, camera_required, attend_before_min, attend_after_min, notes_on`
+const standingColumns = `id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, archived_at, created_at, audience, camera_required, attend_before_min, attend_after_min, notes_on, take_attendance`
 
 func scanStanding(row pgx.Row) (*StandingMeeting, error) {
 	var m StandingMeeting
-	err := row.Scan(&m.ID, &m.Name, &m.TimeOfDay, &m.TimeZone, &m.Weekdays, &m.DurationMinutes, &m.CreatedBy, &m.ArchivedAt, &m.CreatedAt, &m.audienceKind, &m.CameraRequired, &m.AttendBeforeMinutes, &m.AttendAfterMinutes, &m.TakeNotes)
+	err := row.Scan(&m.ID, &m.Name, &m.TimeOfDay, &m.TimeZone, &m.Weekdays, &m.DurationMinutes, &m.CreatedBy, &m.ArchivedAt, &m.CreatedAt, &m.audienceKind, &m.CameraRequired, &m.AttendBeforeMinutes, &m.AttendAfterMinutes, &m.TakeNotes, &m.TakeAttendance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperrors.ErrNotFound
 	}
@@ -151,9 +156,9 @@ type scheduleVersion struct {
 // holds from when the meeting was created.
 func (s *Service) scheduleVersions(ctx context.Context, m *StandingMeeting) ([]scheduleVersion, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT effective_at, time_of_day, time_zone, weekdays, duration_minutes
+		SELECT effective_at, time_of_day, time_zone, weekdays, duration_minutes, take_attendance
 		FROM standing_meeting_schedules WHERE standing_meeting_id = $1
-		ORDER BY effective_at, id
+		ORDER BY effective_at, recorded_at, id
 	`, m.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list schedules: %w", err)
@@ -162,7 +167,7 @@ func (s *Service) scheduleVersions(ctx context.Context, m *StandingMeeting) ([]s
 	versions := []scheduleVersion{}
 	for rows.Next() {
 		var v scheduleVersion
-		if err := rows.Scan(&v.effectiveAt, &v.TimeOfDay, &v.TimeZone, &v.Weekdays, &v.DurationMinutes); err != nil {
+		if err := rows.Scan(&v.effectiveAt, &v.TimeOfDay, &v.TimeZone, &v.Weekdays, &v.DurationMinutes, &v.TakeAttendance); err != nil {
 			return nil, fmt.Errorf("scan schedule: %w", err)
 		}
 		versions = append(versions, v)
@@ -210,6 +215,7 @@ type standingFields struct {
 	AttendBefore    *int         `json:"attendBeforeMinutes"`
 	AttendAfter     *int         `json:"attendAfterMinutes"`
 	TakeNotes       *bool        `json:"takeNotes"`
+	TakeAttendance  *bool        `json:"takeAttendance"`
 }
 
 // audienceSent is the audience asked for, if any part of it was sent.
@@ -240,6 +246,9 @@ func (f standingFields) applyTo(m *StandingMeeting) error {
 	if f.TakeNotes != nil {
 		on := *f.TakeNotes
 		m.TakeNotes = &on
+	}
+	if f.TakeAttendance != nil {
+		m.TakeAttendance = *f.TakeAttendance
 	}
 	// A new meeting counts from half an hour before to half an hour after.
 	if m.AttendBeforeMinutes == 0 && m.AttendAfterMinutes == 0 {
@@ -322,7 +331,8 @@ func (s *Service) CreateStandingMeeting(ctx context.Context, orgID uuid.UUID, a 
 	if !may {
 		return nil, apperrors.New(apperrors.CodeForbidden, "only an organization admin or a team's manager can make a standing meeting")
 	}
-	m := &StandingMeeting{}
+	// A new meeting takes attendance unless it is told not to.
+	m := &StandingMeeting{TakeAttendance: true}
 	if err := f.applyTo(m); err != nil {
 		return nil, err
 	}
@@ -341,11 +351,11 @@ func (s *Service) CreateStandingMeeting(ctx context.Context, orgID uuid.UUID, a 
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	created, err := scanStanding(tx.QueryRow(ctx, `
 		INSERT INTO standing_meetings (org_id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, camera_required,
-		                               attend_before_min, attend_after_min, notes_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		                               attend_before_min, attend_after_min, notes_on, take_attendance)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING `+standingColumns,
 		orgID, m.Name, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes, createdBy, m.CameraRequired,
-		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes))
+		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance))
 	if err != nil {
 		return nil, err
 	}
@@ -397,18 +407,19 @@ func (s *Service) visibleStanding(ctx context.Context, orgID, id uuid.UUID, a Ac
 
 func recordSchedule(ctx context.Context, tx pgx.Tx, m *StandingMeeting, at time.Time) error {
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO standing_meeting_schedules (standing_meeting_id, effective_at, time_of_day, time_zone, weekdays, duration_minutes)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, m.ID, at, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes); err != nil {
+		INSERT INTO standing_meeting_schedules (standing_meeting_id, effective_at, time_of_day, time_zone, weekdays, duration_minutes, take_attendance)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, m.ID, at, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes, m.TakeAttendance); err != nil {
 		return fmt.Errorf("record schedule: %w", err)
 	}
 	return nil
 }
 
-// sameSchedule says whether two versions of a meeting run at the same times.
+// sameSchedule says whether two versions of a meeting run at the same times,
+// and take attendance alike.
 func sameSchedule(a, b *StandingMeeting) bool {
 	return a.TimeOfDay == b.TimeOfDay && a.TimeZone == b.TimeZone && a.DurationMinutes == b.DurationMinutes &&
-		slices.Equal(a.Weekdays, b.Weekdays)
+		slices.Equal(a.Weekdays, b.Weekdays) && a.TakeAttendance == b.TakeAttendance
 }
 
 // ListStandingMeetings is the meetings a viewer may see: every one for an
@@ -482,11 +493,12 @@ func (s *Service) UpdateStandingMeeting(ctx context.Context, orgID, id uuid.UUID
 	updated, err := scanStanding(tx.QueryRow(ctx, `
 		UPDATE standing_meetings
 		SET name = $3, time_of_day = $4, time_zone = $5, weekdays = $6, duration_minutes = $7,
-		    camera_required = $8, attend_before_min = $9, attend_after_min = $10, notes_on = $11, updated_at = NOW()
+		    camera_required = $8, attend_before_min = $9, attend_after_min = $10, notes_on = $11, take_attendance = $12,
+		    updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND archived_at IS NULL
 		RETURNING `+standingColumns,
 		id, orgID, m.Name, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes, m.CameraRequired,
-		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes))
+		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance))
 	if err != nil {
 		return nil, err
 	}
@@ -815,6 +827,11 @@ func (s *Service) attendance(ctx context.Context, orgID, meetingID, callerID uui
 		date := d.Format("2006-01-02")
 		// As it was that day, because editing the weekdays must not rewrite history.
 		schedule, existed := scheduleOn(versions, date)
+		// A day attendance was off has none, not even the people who came: it is
+		// the switch as it was that day, so switching never rewrites a day before.
+		if existed && !schedule.TakeAttendance {
+			continue
+		}
 		runs := existed && schedule.runsOn(d.Weekday())
 		occ, held := occurrences[date]
 		day := AttendanceDay{Date: date, People: []Attendee{}}
@@ -1258,5 +1275,24 @@ func (h *Handler) StandingMeetingAttendance(c *gin.Context) {
 		httpx.Error(c, err, "failed to read attendance")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"days": days})
+	m, err := h.service.standingMeeting(c.Request.Context(), orgID, id)
+	if err != nil {
+		httpx.Error(c, err, "failed to read attendance")
+		return
+	}
+	// The days attendance was taken, and whether it is taken now: a stand-up
+	// switched off still has its earlier days to read.
+	c.JSON(http.StatusOK, gin.H{"days": days, "takeAttendance": m.TakeAttendance})
+}
+
+// takesAttendanceOn says whether attendance was taken on a date, as the switch was that day.
+func (s *Service) takesAttendanceOn(ctx context.Context, m *StandingMeeting, date string) (bool, error) {
+	versions, err := s.scheduleVersions(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	if v, ok := scheduleOn(versions, date); ok {
+		return v.TakeAttendance, nil
+	}
+	return m.TakeAttendance, nil
 }

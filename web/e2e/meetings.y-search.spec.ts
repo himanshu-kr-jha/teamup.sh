@@ -1,6 +1,7 @@
 import { expect, test, openTasks } from './support/fixtures';
-import { apiAs } from './support/meetings';
+import { apiAs, createOnCalendar } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The owner's request of 19 November 2026: wherever people or teams are listed
 // to choose from, type to find them instead of scrolling. One rule everywhere:
@@ -11,7 +12,7 @@ test('starting a call: search, Enter, arrows, the chosen stay in view, nobody ma
   const olivia = await as('owner');
   const page = olivia.page;
   await page.goto('/calls');
-  await page.getByRole('button', { name: 'New Call' }).click();
+  await page.getByRole('button', { name: 'Call now' }).click();
   const dialog = page.getByRole('dialog');
   const find = dialog.getByLabel('Find people');
 
@@ -55,7 +56,8 @@ test('on a phone the search does not take the focus, so the keyboard stays down'
   const olivia = await as('owner', { phone: 'android' });
   const page = olivia.page;
   await page.goto('/chat');
-  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('menuitem', { name: 'New chat' }).click();
   const dialog = page.getByRole('dialog');
   const find = dialog.getByLabel('Search people');
   await expect(dialog.getByRole('option', { name: new RegExp(PEOPLE.alice.name) })).toBeVisible();
@@ -70,7 +72,7 @@ test('scheduling a meeting: find somebody by name and pick them with Enter', asy
   const mia = await as('mia');
   const page = mia.page;
   await page.goto('/calendar');
-  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await createOnCalendar(page, 'Create meeting');
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Name', { exact: true })).toBeFocused();
   const find = dialog.getByLabel('Find people');
@@ -136,7 +138,7 @@ test('teams: found by name or by somebody on them, on Organization and in the ta
   const olivia = await as('owner');
   const page = olivia.page;
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Teams' }).click();
+  await sectionLink(page, 'Teams').click();
   const search = page.getByLabel('Search teams');
   const teamRow = (name: string) => page.getByText(name, { exact: true });
   await search.fill(PEOPLE.sam.name.split(' ')[0]);

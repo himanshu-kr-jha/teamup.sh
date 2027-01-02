@@ -55,8 +55,8 @@ export function OverviewTab() {
 
 const COLUMNS: { key: keyof TaskCounts; label: string; phone?: string; warn?: boolean }[] = [
   // The board's names for the same things, so a count here is a column there.
-  { key: 'pending', label: 'To Do', phone: 'To do' },
-  { key: 'ongoing', label: 'In Progress', phone: 'Doing' },
+  { key: 'pending', label: 'To do', phone: 'To do' },
+  { key: 'ongoing', label: 'In progress', phone: 'Doing' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', phone: 'Late', warn: true },
   // The words that will not fit in a column on a phone.
@@ -70,7 +70,7 @@ function PeopleTable({ people }: { people: DashboardPerson[] }) {
     <div className="rounded-lg border border-border bg-card">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-border text-[10px] text-muted-foreground sm:text-xs">
+          <tr className="border-b border-border text-tiny text-muted-foreground sm:text-xs">
             <th scope="col" className="py-2 pl-3 pr-1 text-left font-medium sm:px-3">
               Person
             </th>
@@ -95,7 +95,7 @@ function PeopleTable({ people }: { people: DashboardPerson[] }) {
             <tr key={person.userId}>
               <td className="w-full max-w-0 truncate py-2 pl-3 pr-1 sm:px-3">
                 <Link to={linkTo('person', { person: person.userId })} className="flex min-w-0 items-center gap-2 hover:underline">
-                  <PersonAvatar userId={person.userId} name={person.name} className="h-6 w-6 shrink-0" fallbackClassName="text-[10px]" decorative />
+                  <PersonAvatar userId={person.userId} name={person.name} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
                   <span className="truncate" title={person.name}>
                     {person.name}
                   </span>

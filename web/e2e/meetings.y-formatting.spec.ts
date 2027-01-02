@@ -83,7 +83,9 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   await phone.goto(`/chat/${channelId}`);
   const phoneBox = phone.getByLabel('Message', { exact: true });
   await phoneBox.fill('A longer message on a phone, *bold* and _italic_,\nover a few lines\n- one\n- two');
-  await phone.getByRole('button', { name: 'Formatting' }).click();
+  // On a phone the formatting bar is under the + beside the box.
+  await phone.getByRole('button', { name: 'Attach a file' }).click();
+  await phone.getByRole('menuitem', { name: 'Formatting' }).click();
   await expect(phone.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await phone.screenshot({ path: 'test-results/formatting-phone.png' });
@@ -93,7 +95,7 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   // Copied out, a message carries HTML for documents and marks for chat apps.
   await pat.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await sent.hover();
-  await sent.locator('..').getByRole('button', { name: 'Message actions' }).click();
+  await pat.page.locator('[data-message-id]', { has: sent }).getByRole('button', { name: 'More actions', exact: true }).click();
   await pat.page.getByRole('menuitem', { name: 'Copy text' }).click();
   await expect(pat.page.getByText('Copied, with its formatting.', { exact: true })).toBeVisible();
   const copied = await pat.page.evaluate(async () => {

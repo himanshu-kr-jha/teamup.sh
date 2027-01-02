@@ -1,0 +1,176 @@
+{
+  "src/features/admin/AppearanceTab.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/features/admin/IntegrationsTab.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/features/auth/LoginPage.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/features/calendar/GoogleCalendar.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 4
+    }
+  },
+  "src/features/calls/BackgroundPicker.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 10
+    }
+  },
+  "src/features/calls/standing/AttendanceDetails.tsx": {
+    "teamup/no-raw-button": {
+      "count": 2
+    },
+    "teamup/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/features/calls/standing/AttendancePage.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 30
+    }
+  },
+  "src/features/calls/standing/FieldWork.tsx": {
+    "teamup/no-raw-button": {
+      "count": 2
+    },
+    "teamup/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/features/calls/standing/FieldWorkPage.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  },
+  "src/features/calls/standing/StandingMeetingDialog.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  },
+  "src/features/feeds/FeedCard.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 40
+    }
+  },
+  "src/features/install/InstallApp.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/features/leave/LeavePage.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 24
+    }
+  },
+  "src/features/leave/LeaveRequestsPage.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 6
+    }
+  },
+  "src/features/presence/AvailabilityPicker.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  },
+  "src/features/presence/OnLeaveNotice.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 7
+    }
+  },
+  "src/features/presence/PresenceDot.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 4
+    }
+  },
+  "src/features/search/highlight.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/features/share/SharePage.tsx": {
+    "teamup/no-raw-button": {
+      "count": 2
+    }
+  },
+  "src/features/status/StatusPage.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 26
+    }
+  },
+  "src/features/storage/StorageBanner.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 12
+    }
+  },
+  "src/features/storage/StorageCard.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 10
+    }
+  },
+  "src/features/storage/UploadRefusal.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 6
+    }
+  },
+  "src/features/tour/WelcomeTour.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    },
+    "teamup/no-raw-colour": {
+      "count": 4
+    }
+  },
+  "src/features/whatsnew/WhatsNew.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 21
+    }
+  },
+  "src/features/wizard/WizardPage.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 6
+    }
+  },
+  "src/shared/components/PeoplePicker.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  },
+  "src/shared/richText/RichText.tsx": {
+    "teamup/no-raw-colour": {
+      "count": 6
+    }
+  },
+  "src/shared/richText/composer.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  },
+  "src/shared/wordSuggestions/useWordSuggestions.tsx": {
+    "teamup/no-raw-button": {
+      "count": 1
+    }
+  }
+}

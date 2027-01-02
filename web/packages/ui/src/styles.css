@@ -1,0 +1,16 @@
+/*
+ * Everything the pieces need from the page: the font, the colours, the text
+ * sizes and the motion. The app imports this once, before Tailwind's layers.
+ *
+ * IBM Plex Sans, with IBM Plex Sans Devanagari for Hindi, is bundled with the
+ * app rather than fetched from Google: it works on a network that blocks it and
+ * tells nobody who is reading what. Each file covers a slice of Unicode, and the
+ * browser downloads only the slices a page actually shows.
+ */
+@import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource-variable/ibm-plex-sans/wght-italic.css';
+@import '@fontsource/ibm-plex-sans-devanagari/devanagari-400.css';
+@import '@fontsource/ibm-plex-sans-devanagari/devanagari-500.css';
+@import '@fontsource/ibm-plex-sans-devanagari/devanagari-600.css';
+@import '@fontsource/ibm-plex-sans-devanagari/devanagari-700.css';
+@import './tokens.css';

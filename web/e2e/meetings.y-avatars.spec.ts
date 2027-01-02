@@ -19,7 +19,7 @@ test('a profile picture shows wherever its person does', async ({ as }) => {
   test.setTimeout(90_000);
   const stamp = Date.now();
   const alice = await as('alice');
-  await alice.page.goto('/settings');
+  await alice.page.goto('/settings?tab=profile');
   await alice.page.getByLabel('Profile picture file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PICTURE });
   await expect(alice.page.getByRole('button', { name: 'Change picture' })).toBeVisible({ timeout: 30_000 });
 
@@ -53,11 +53,11 @@ test('a profile picture shows wherever its person does', async ({ as }) => {
 
     // Who is in the channel.
     await page.goto(`/chat/${dm.id}`);
-    await page.getByRole('button', { name: 'Channel settings' }).click();
+    await page.getByRole('button', { name: 'Channel details' }).click();
     await showsPicture(page.getByRole('dialog'));
   } finally {
     await owner.del(`/tasks/${task.id}`).catch(() => {});
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByRole('button', { name: 'Remove' }).click();
     await expect(alice.page.getByRole('button', { name: 'Upload picture' })).toBeVisible();
     await Promise.all([owner.dispose(), aliceApi.dispose()]);

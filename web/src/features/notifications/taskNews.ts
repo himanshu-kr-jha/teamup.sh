@@ -21,9 +21,9 @@ export interface TaskNews {
 }
 
 const STATUS_WORDS: Record<string, string> = {
-  todo: 'To Do',
-  in_progress: 'In Progress',
-  in_review: 'In Review',
+  todo: 'To do',
+  in_progress: 'In progress',
+  in_review: 'In review',
   blocked: 'Blocked',
   done: 'Done',
 };

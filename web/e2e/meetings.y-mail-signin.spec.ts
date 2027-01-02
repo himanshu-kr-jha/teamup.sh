@@ -72,7 +72,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
 
   test('MI-13: Add member asks for the personal email and proposes the work address', async ({ as }) => {
     const { page } = await as('owner');
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     await page.getByRole('button', { name: 'Add member' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add member' });
     await dialog.getByLabel('Name').fill(NEW_NAME);
@@ -140,7 +140,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
 
   test('MI-15: Settings shows the sign-in address and changes the recovery email by link', async ({ as }) => {
     const { page } = await as(RHEA);
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await expect(page.getByTestId('sign-in-address')).toHaveText(rheaWork);
     await expect(page.getByTestId('recovery-email')).toHaveText(RHEA.email);
     await shot(page, 'settings');
@@ -166,7 +166,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
 
     // The old email is told.
     await expect.poll(async () => (await newestTo(RHEA.email))?.subject ?? '', { timeout: 30_000 }).toMatch(/^Your recovery email for .* was changed$/);
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await expect(page.getByTestId('recovery-email')).toHaveText(fresh);
   });
 });

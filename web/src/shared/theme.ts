@@ -15,7 +15,12 @@ export function applyTheme(choice: string) {
   localStorage.setItem('theme', choice);
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.classList.toggle('dark', isDarkTheme(choice, systemDark));
+  // Whatever shows the choice (the account menu, Settings) follows it, even when the screen stays the same.
+  window.dispatchEvent(new Event(THEME_CHANGED));
 }
+
+/** Fired on window whenever a theme is chosen. */
+export const THEME_CHANGED = 'teamup:theme';
 
 function subscribeToDocumentClass(onChange: () => void) {
   const observer = new MutationObserver(onChange);

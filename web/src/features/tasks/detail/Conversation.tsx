@@ -1,15 +1,15 @@
 import { Fragment, forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Send, Upload } from 'lucide-react';
 import { tasksApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { previewText } from '@/shared/richText/format';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useWebSocket } from '@/features/websocket/WSProvider';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { ShowMoreButton, useShowMore } from '@/shared/components/ShowMore';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
@@ -65,8 +65,13 @@ export const Conversation = forwardRef<
     since?: string | null;
     /** The news was changes rather than comments: open on All, where they are. */
     changesFirst?: boolean;
+    /**
+     * A phone's page keeps the comment box in a bar at the bottom of the
+     * screen, so the conversation does not offer a second one under it.
+     */
+    docked?: boolean;
   }
->(function Conversation({ taskId, taskKey, since, changesFirst = false }, ref) {
+>(function Conversation({ taskId, taskKey, since, changesFirst = false, docked = false }, ref) {
   const queryClient = useQueryClient();
   const { on } = useWebSocket();
   const [tab, setTabState] = useState<Tab>(changesFirst ? 'all' : 'comments');
@@ -141,16 +146,16 @@ export const Conversation = forwardRef<
       initialFiles={pendingDrop}
       onDone={() => setComposing(false)}
     />
-  ) : (
-    <button
-      type="button"
+  ) : docked ? null : (
+    <Button
+      variant="outline"
       onClick={() => setComposing(true)}
       {...shortcutHint('task.comment', 'Add comment')}
       aria-label="Add comment"
-      className="flex h-10 w-full items-center rounded-md border border-input bg-background px-3 text-left text-sm text-muted-foreground transition-colors hover:border-ring/50 hover:bg-accent/40"
+      className="h-10 w-full justify-start px-3 text-left font-normal text-muted-foreground shadow-none hover:border-ring/50 hover:bg-accent/40 active:translate-y-0"
     >
       Add a comment… Type @ to mention someone.
-    </button>
+    </Button>
   );
 
   const historyCount = events.length;
@@ -169,7 +174,7 @@ export const Conversation = forwardRef<
           ) : (
             <CommentList taskId={taskId} comments={comments} since={since} />
           )}
-          <div className="mt-4">{box}</div>
+          {box && <div className="mt-4">{box}</div>}
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="history" className="pt-4 focus-visible:outline-none">
           {loadingHistory ? <Loading what="history" /> : <HistoryList events={events} since={since} />}
@@ -180,7 +185,7 @@ export const Conversation = forwardRef<
           ) : (
             <Everything taskId={taskId} comments={comments} events={events} since={since} />
           )}
-          <div className="mt-4">{box}</div>
+          {box && <div className="mt-4">{box}</div>}
         </TabsPrimitive.Content>
       </TabsPrimitive.Root>
     </section>
@@ -194,7 +199,7 @@ function ConversationTab({ value, label, count }: { value: Tab; label: string; c
       className="-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground"
     >
       <span>{label}</span>
-      <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-medium tabular-nums text-muted-foreground" aria-label={`(${count})`}>
+      <span className="rounded-full bg-muted px-1.5 py-px text-caption font-medium tabular-nums text-muted-foreground" aria-label={`(${count})`}>
         {count}
       </span>
     </TabsPrimitive.Trigger>
@@ -220,10 +225,10 @@ function lineAt<T>(all: T[], visible: T[], isNew: (item: T) => boolean): number 
 /** The line above what came since you last opened the task, as a conversation has above unread messages. */
 function NewSince() {
   return (
-    <li role="separator" aria-label="New since you last looked" className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="new-since">
-      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+    <li role="separator" aria-label="New since you last looked" className="flex items-center gap-2 text-xs font-medium text-warning-subtle-foreground" data-testid="new-since">
+      <span className="h-px flex-1 bg-warning/70" aria-hidden="true" />
       New since you last looked
-      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+      <span className="h-px flex-1 bg-warning/70" aria-hidden="true" />
     </li>
   );
 }
@@ -412,15 +417,16 @@ function HistoryRow({ item, nameOf }: { item: HistoryItem; nameOf: (id: string) 
             <span className="font-medium">{whoDid(first)}</span> {first.viaApiKey && <ViaKey name={first.viaApiKey} />}
             {bundleSummary(item.events)} <When at={last.createdAt} />
           </p>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="-ml-1 mt-0.5 inline-flex h-6 items-center gap-0.5 rounded px-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="-ml-1 mt-0.5 h-6 gap-0.5 rounded px-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
           >
             {open ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
             {open ? 'Hide the changes' : `${item.events.length} changes`}
-          </button>
+          </Button>
           {open && (
             <ul className="mt-1 space-y-1 border-l border-border pl-3" aria-label="Changes">
               {item.events.map((a) => (
@@ -672,3 +678,74 @@ const Composer = forwardRef<
     </form>
   );
 });
+
+/**
+ * A phone's comment box: one line at the bottom of the task's page, always in
+ * reach, with @ mentions and a round send button. Its clip opens the full box
+ * in the conversation, which attaches files, as a dropped file does.
+ */
+export function CommentBar({ taskId, onAttach }: { taskId: string; onAttach: () => void }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [text, setText] = useState('');
+  const [posting, setPosting] = useState(false);
+  const ready = !!text.trim() && !posting;
+  const post = async () => {
+    if (!ready) return;
+    setPosting(true);
+    try {
+      await tasksApi.addComment(taskId, text, []);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] }),
+        queryClient.invalidateQueries({ queryKey: ['task-activities', taskId] }),
+      ]);
+      setText('');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not post that comment.'));
+    } finally {
+      setPosting(false);
+    }
+  };
+  return (
+    <form
+      data-testid="comment-bar"
+      className="flex shrink-0 items-end gap-2 border-t border-border bg-background px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void post();
+      }}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-11 shrink-0 rounded-full text-muted-foreground [&_svg]:size-5"
+        onClick={onAttach}
+        aria-label="Attach files"
+        title="Attach files"
+      >
+        <Paperclip aria-hidden="true" />
+      </Button>
+      <div className="min-w-0 flex-1">
+        <MentionTextarea
+          value={text}
+          onValueChange={setText}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void post();
+            }
+          }}
+          placeholder="Write a comment"
+          aria-label="Comment"
+          rows={1}
+          // 16px whatever the density, so a phone does not zoom in on it.
+          className="max-h-32 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 text-base leading-6"
+        />
+      </div>
+      <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={!ready} aria-label="Post comment" title="Post comment">
+        <Send aria-hidden="true" />
+      </Button>
+    </form>
+  );
+}

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './support/meetings';
+import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql, createOnCalendar, eventMenu } from './support/meetings';
 
 // Recurring meetings (docs/adr/0001-recurring-meetings.md): scheduled from the
 // calendar with a Repeats choice, on everybody's calendar every week, one moved
@@ -123,7 +123,7 @@ test.describe('recurring meetings', () => {
       // Olivia schedules it from the calendar, weekly, with Alice and a guest.
       const olivia = await as('owner');
       await olivia.page.goto(`/calendar?date=${dayParam(start)}`);
-      await olivia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(olivia.page, 'Create meeting');
       const dialog = olivia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill(title);
       await dialog.getByLabel('Starts', { exact: true }).fill(localInput(start));
@@ -178,7 +178,7 @@ test.describe('recurring meetings', () => {
 
       // The third week's is cancelled on its own; the fourth stays.
       await openOnCalendar(olivia.page, title, week(2));
-      await olivia.page.getByRole('button', { name: 'Cancel meeting' }).click();
+      await eventMenu(olivia.page, 'Cancel meeting');
       await chooseScope(olivia.page, 'This meeting', 'Cancel meetings');
       await expect(olivia.page.getByText('This meeting is cancelled. The others in the series go ahead').first()).toBeVisible();
       expect(await onCalendar(aliceApi, week(2), title)).toBe(false);
@@ -282,7 +282,7 @@ test.describe('recurring meetings', () => {
 
     // Cancelled, all of them.
     await openOnCalendar(olivia.page, title, start);
-    await olivia.page.getByRole('button', { name: 'Cancel meeting' }).click();
+    await eventMenu(olivia.page, 'Cancel meeting');
     await chooseScope(olivia.page, 'All meetings', 'Cancel meetings');
     await expect(olivia.page.getByText('All the meetings to come are cancelled').first()).toBeVisible();
     expect(sql(`SELECT COUNT(*) FROM calls WHERE title = '${title}' AND status = 'scheduled'`)).toBe('0');

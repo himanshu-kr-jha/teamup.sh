@@ -1,22 +1,26 @@
 import { useState } from 'react';
 import { RichText } from '@/shared/richText/RichText';
-import { PERMS, can } from '@/shared/permissions';
+import { PERMS, can, readsNotes } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { CalendarClock, ExternalLink, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Link, useNavigate } from 'react-router-dom';
+import { Ellipsis, ExternalLink, NotebookPen, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
+import { format } from 'date-fns';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
+import { UserAvatar, usePictures } from '@/shared/components/UserAvatar';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { calendarApi, meetingsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
-import { formatDate, formatTime } from '@/shared/utils/cn';
+import { useToast } from '@teamup/ui/use-toast';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { AnswerButtons } from '@/features/mail/AnswerButtons';
 import { inviteStateWord, normalizeInviteState, type InviteState } from '@/features/mail/invites';
 import { CallLogDialog } from '@/features/calls/CallLogDialog';
 import { useJoinStanding } from '@/features/calls/standing/StandingMeetings';
-import { JOIN_EARLY_MINUTES, extendedText, itemLabel, joinTarget, kindLabel, meetingMissed, meetingStillOn, type CalendarItem } from './layout';
+import { JOIN_EARLY_MINUTES, extendedText, itemLabel, joinTarget, kindLabel, meetingMissed, meetingStillOn, shortRange, type CalendarItem } from './layout';
 import { ScopeDialog } from './ScopeDialog';
 import type { SeriesScope } from './recurrence';
 
@@ -35,7 +39,41 @@ const SOURCE_LABEL: Record<string, string> = {
   mail: 'Invitation by mail',
 };
 
-/** One thing on a calendar, and whatever may be done with it. */
+type Swatch = 'busy' | 'focus' | 'entry' | 'google' | 'open';
+const SWATCH: Record<Swatch, string> = {
+  busy: 'bg-primary',
+  focus: 'bg-warning',
+  entry: 'bg-[var(--calendar-entry)]',
+  google: 'bg-info',
+  open: 'border border-dashed border-success',
+};
+/** The colour the thing has on the grid, as a small square beside its name. */
+function swatchOf(item: CalendarItem): Swatch {
+  if (item.kind === 'focus' || item.kind === 'entry' || item.kind === 'open') return item.kind;
+  return item.source === 'google' ? 'google' : 'busy';
+}
+
+/** "Mia, Alice and Pat". */
+function listWords(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+const BOX_WIDTH = 320;
+/**
+ * Where the event box goes on a laptop: beside the meeting, to its right when
+ * there is room and to its left when not, its top level with the meeting's and
+ * kept on the screen. Without a place (opened by keyboard from a list) it is centred.
+ */
+function boxPlace(anchor: DOMRect | null): React.CSSProperties | undefined {
+  if (!anchor || typeof window === 'undefined') return undefined;
+  const gap = 8;
+  const right = anchor.right + gap;
+  const left = right + BOX_WIDTH + gap <= window.innerWidth ? right : Math.max(gap, anchor.left - gap - BOX_WIDTH);
+  const top = Math.min(Math.max(gap, anchor.top - gap), Math.max(gap, window.innerHeight - 420));
+  // A tall box (guests, details) scrolls inside itself rather than running off the screen.
+  return { left, top, maxHeight: window.innerHeight - top - gap };
+}
+
 /** The days of an event of whole days: "Dec 27, 2026, all day", or from one day to its last. */
 function allDayText(item: CalendarItem): string {
   const first = formatDate(item.startsAt);
@@ -51,7 +89,10 @@ export function EventDialog({
   onClose,
   onEditBlock,
   onEditMeeting,
+  anchor = null,
 }: {
+  /** Where the meeting is on screen: the box opens beside it, as on the board. */
+  anchor?: DOMRect | null;
   item: CalendarItem;
   own: boolean;
   now: Date;
@@ -65,6 +106,7 @@ export function EventDialog({
   const queryClient = useQueryClient();
   const toast = useToast();
   const { joinStanding, joining } = useJoinStanding();
+  const picture = usePictures();
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [showingLog, setShowingLog] = useState(false);
@@ -99,6 +141,11 @@ export function EventDialog({
     new Date(item.startsAt).getTime() - JOIN_EARLY_MINUTES * 60_000 > now.getTime();
 
   const sameDay = new Date(item.startsAt).toDateString() === new Date(item.endsAt).toDateString();
+  // The minutes of a meeting that happened, for whoever is given meeting notes.
+  const notesLink =
+    own && item.callId && item.status === 'ended' && !missed && (item.source === 'meeting' || item.source === 'call') && readsNotes(user)
+      ? `/calls/${item.callId}/minutes`
+      : null;
   const series = !!item.seriesId && item.source === 'meeting';
 
   const remove = async (scope?: SeriesScope) => {
@@ -119,48 +166,113 @@ export function EventDialog({
     }
   };
 
+  const phone = !useMediaQuery('(min-width: 768px)');
+  const place = phone ? undefined : boxPlace(anchor);
+  // Who is in it, as the board writes it: the organizer first, first names, "and 2 more".
+  const everybody = [...(item.organizerId ? [item.organizerId] : []), ...invited];
+  const firstName = (id: string) => (id === user?.id ? 'You' : (people.find((p) => p.id === id)?.name ?? 'Somebody').split(' ')[0]);
+  const whoLine =
+    everybody.length === 0
+      ? ''
+      : everybody.length <= 4
+        ? listWords(everybody.map(firstName))
+        : `${everybody.slice(0, 3).map(firstName).join(', ')} and ${everybody.length - 3} more`;
+  const whoTitle = [
+    item.organizerId ? `Organizer: ${nameOf(item.organizerId)}` : '',
+    invited.length ? `Invited: ${invited.map(nameOf).join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('. ');
+  const canRemove = ownBlock || canChangeMeeting;
+  const more = hasLog || canRemove || (!!notesLink && !!target);
+
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="break-anywhere pr-6">{itemLabel(item)}</DialogTitle>
-            <DialogDescription className="tabular-nums">
+        <DialogContent
+          data-testid="event-box"
+          data-place={phone ? 'sheet' : 'beside'}
+          // No dimming: the box sits beside the meeting on the calendar, as on the board.
+          overlayClassName={phone ? undefined : 'bg-transparent'}
+          style={place}
+          className={cn(
+            'gap-2.5 p-4',
+            phone
+              ? // A phone: a sheet from the bottom, with its handle, in reach of a thumb.
+                'inset-x-0 bottom-0 top-auto mb-0 w-full max-w-none rounded-b-none rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom'
+              : place
+                ? 'inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] rounded-[14px] sm:data-[state=open]:zoom-in-100 sm:data-[state=closed]:zoom-out-100'
+                : 'w-80 rounded-[14px]'
+          )}
+        >
+          {phone && <div className="mx-auto -mt-1 mb-1 h-1 w-10 shrink-0 rounded-full bg-border" aria-hidden="true" />}
+          <DialogHeader className="space-y-0">
+            <DialogTitle className="flex items-start gap-2.5 break-anywhere pr-6 text-large font-semibold">
+              <span className={cn('mt-[5px] size-3 shrink-0 rounded-[4px]', SWATCH[swatchOf(item)])} aria-hidden="true" />
+              <span className="min-w-0">{itemLabel(item)}</span>
+            </DialogTitle>
+            <DialogDescription className="pl-[1.375rem] text-small tabular-nums">
               {item.allDay ? (
                 allDayText(item)
+              ) : sameDay ? (
+                <>
+                  {format(new Date(item.startsAt), 'EEEE, MMM d')} · {shortRange(item.startsAt, item.endsAt)}
+                </>
               ) : (
                 <>
-                  {formatDate(item.startsAt)}, {formatTime(item.startsAt)} to{' '}
-                  {sameDay ? formatTime(item.endsAt) : `${formatDate(item.endsAt)}, ${formatTime(item.endsAt)}`}
+                  {formatDate(item.startsAt)}, {formatTime(item.startsAt)} to {formatDate(item.endsAt)}, {formatTime(item.endsAt)}
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="min-w-0 space-y-2 text-sm">
-            <p className="flex items-center gap-2 text-muted-foreground">
-              <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {item.kind === 'entry'
-                ? own
-                  ? 'Your entry'
-                  : 'Entry'
-                : item.source === 'block' && !own
-                  ? kindLabel(item.kind)
-                  : SOURCE_LABEL[item.source ?? ''] ?? kindLabel(item.kind)}
-              {item.status === 'ended' && !stillOn && ', finished'}
-              {missed && ', missed'}
-              {item.status === 'active' && ', happening now'}
-            </p>
-            {series && item.repeats && (
-              <p className="flex items-start gap-2 text-foreground" data-testid="event-repeats">
-                <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 break-anywhere">{item.repeats}</span>
+          <div className="min-w-0 space-y-2.5 text-small text-foreground/80">
+            {whoLine && (
+              <p className="flex min-w-0 items-center gap-2" title={whoTitle} data-testid="event-people">
+                <span className="flex shrink-0" aria-hidden="true">
+                  {everybody.slice(0, 3).map((id, i) => (
+                    <UserAvatar
+                      key={id}
+                      name={people.find((p) => p.id === id)?.name ?? (id === user?.id ? user?.name : undefined)}
+                      src={picture(id)}
+                      decorative
+                      // Faces overlap a little, as on the board, so their letters still show.
+                      className={cn('size-6 border-2 border-background', i > 0 && '-ml-1.5')}
+                      fallbackClassName="bg-primary-subtle text-tiny font-semibold text-primary-subtle-foreground"
+                    />
+                  ))}
+                </span>
+                <span className="min-w-0 break-anywhere">{whoLine}</span>
+                <span className="sr-only">{whoTitle}</span>
               </p>
             )}
+            <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
+              <span>
+                {item.kind === 'entry'
+                  ? own
+                    ? 'Your entry'
+                    : 'Entry'
+                  : item.source === 'block' && !own
+                    ? kindLabel(item.kind)
+                    : SOURCE_LABEL[item.source ?? ''] ?? kindLabel(item.kind)}
+                {item.status === 'ended' && !stillOn && ', finished'}
+                {missed && ', missed'}
+                {item.status === 'active' && ', happening now'}
+              </span>
+              {series && item.repeats && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex min-w-0 items-center gap-1 break-anywhere">
+                    <Repeat className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span data-testid="event-repeats">{item.repeats}</span>
+                  </span>
+                </>
+              )}
+            </p>
             {inviteState && (
               <p className="flex items-center gap-2 text-foreground">
                 <span className="text-muted-foreground">Your answer: </span>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium" data-testid="invite-state" data-state={inviteState}>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-medium" data-testid="invite-state" data-state={inviteState}>
                   {inviteStateWord(inviteState)}
                 </span>
               </p>
@@ -184,18 +296,6 @@ export function EventDialog({
               <p className="flex items-center gap-2 font-medium text-foreground">
                 <Timer className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {extendedText(item)}
-              </p>
-            )}
-            {item.organizerId && (
-              <p className="break-anywhere">
-                <span className="text-muted-foreground">Organizer: </span>
-                {nameOf(item.organizerId)}
-              </p>
-            )}
-            {invited.length > 0 && (
-              <p className="break-anywhere">
-                <span className="text-muted-foreground">Invited: </span>
-                {invited.map(nameOf).join(', ')}
               </p>
             )}
             {item.source === 'google' && own && (
@@ -225,14 +325,9 @@ export function EventDialog({
             )}
           </div>
 
-          {/* Guests from outside, for a meeting that is still to come or on. */}
-          {own && item.source === 'meeting' && item.callId && (item.status === 'scheduled' || item.status === 'active' || stillOn) && !missed && (
-            <GuestAccess callId={item.callId} title={item.title} />
-          )}
-
           {confirming && !series ? (
-            <DialogFooter className="gap-2">
-              <p className="mr-auto self-center text-sm">
+            <DialogFooter className="mt-1 flex-row flex-wrap items-center gap-2 sm:justify-end">
+              <p className="mr-auto w-full self-center text-small sm:w-auto">
                 {ownBlock ? 'Remove this from your calendar?' : 'Cancel this meeting for everybody?'}
               </p>
               <Button variant="outline" disabled={removing} onClick={() => setConfirming(false)}>
@@ -244,28 +339,12 @@ export function EventDialog({
               </Button>
             </DialogFooter>
           ) : (
-            (target || ownBlock || canChangeMeeting || hasLog) && (
-              <DialogFooter className="flex-row flex-wrap justify-end gap-2 sm:space-x-0">
-                {(ownBlock || canChangeMeeting) && (
-                  <Button variant="outline" onClick={() => setConfirming(true)}>
-                    <Trash className="mr-1 h-4 w-4" aria-hidden="true" />
-                    {ownBlock ? 'Remove' : 'Cancel meeting'}
-                  </Button>
-                )}
-                {(ownBlock || canChangeMeeting) && (
-                  <Button variant="outline" onClick={() => (ownBlock ? onEditBlock(item) : onEditMeeting(item))}>
-                    <Pencil className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Edit
-                  </Button>
-                )}
-                {hasLog && (
-                  <Button variant="outline" onClick={() => setShowingLog(true)}>
-                    <RotateCcwClock className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Log
-                  </Button>
-                )}
-                {target && (
+            (target || canRemove || hasLog || notesLink) && (
+              // The board's row: the main action wide, then Edit, then the rest behind "...".
+              <div className="mt-1 flex items-center gap-2">
+                {target ? (
                   <Button
+                    className="min-w-0 flex-1 justify-start"
                     disabled={joining !== null}
                     onClick={() => {
                       if (target.type === 'call') {
@@ -276,16 +355,63 @@ export function EventDialog({
                       }
                     }}
                   >
-                    {joining !== null ? (
-                      <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Video className="mr-1 h-4 w-4" aria-hidden="true" />
-                    )}
-                    Join
+                    {joining !== null ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Video aria-hidden="true" />}
+                    Join now
                   </Button>
+                ) : notesLink ? (
+                  <Button variant="outline" asChild className="min-w-0 flex-1 justify-start">
+                    <Link to={notesLink} onClick={onClose}>
+                      <NotebookPen aria-hidden="true" />
+                      Notes
+                    </Link>
+                  </Button>
+                ) : (
+                  <span className="flex-1" />
                 )}
-              </DialogFooter>
+                {canRemove && (
+                  <IconButton label="Edit" variant="outline" onClick={() => (ownBlock ? onEditBlock(item) : onEditMeeting(item))}>
+                    <Pencil aria-hidden="true" />
+                  </IconButton>
+                )}
+                {more && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <IconButton label="More actions" variant="outline">
+                        <Ellipsis aria-hidden="true" />
+                      </IconButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-44">
+                      {notesLink && target && (
+                        <DropdownMenuItem asChild>
+                          <Link to={notesLink} onClick={onClose}>
+                            <NotebookPen aria-hidden="true" />
+                            Notes
+                          </Link>
+                        </DropdownMenuItem>
+                      )}
+                      {hasLog && (
+                        <DropdownMenuItem onSelect={() => setShowingLog(true)}>
+                          <RotateCcwClock aria-hidden="true" />
+                          Log
+                        </DropdownMenuItem>
+                      )}
+                      {canRemove && (
+                        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setConfirming(true)}>
+                          <Trash aria-hidden="true" />
+                          {ownBlock ? 'Remove' : 'Cancel meeting'}
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
             )
+          )}
+
+          {/* Guests from outside, for a meeting that is still to come or on: under the board's
+              row of actions, so Join stays in sight however long this runs. */}
+          {own && item.source === 'meeting' && item.callId && (item.status === 'scheduled' || item.status === 'active' || stillOn) && !missed && (
+            <GuestAccess callId={item.callId} title={item.title} />
           )}
         </DialogContent>
       </Dialog>

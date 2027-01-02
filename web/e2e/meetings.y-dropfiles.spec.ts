@@ -151,7 +151,7 @@ test("files dropped on a task's comments open the comment box and are attached t
 
 test('a file that is not a picture, dropped on the profile picture, is named and left out', async ({ as }) => {
   const { page } = await as('pat');
-  await page.goto('/settings');
+  await page.goto('/settings?tab=profile');
   const zone = page.getByTestId('profile-picture');
   const before = await zone.getByRole('button', { name: /^(Upload|Change) picture$/ }).textContent();
 
@@ -170,7 +170,7 @@ test('a file that is not a picture, dropped on the profile picture, is named and
 
 test('a picture dropped on the profile picture becomes it; with several, the first is used and that is said', async ({ as }) => {
   const { page } = await as('pat');
-  await page.goto('/settings');
+  await page.goto('/settings?tab=profile');
   const zone = page.getByTestId('profile-picture');
   // From no picture, whatever an earlier run left.
   const remove = zone.getByRole('button', { name: 'Remove' });
@@ -194,7 +194,7 @@ test('a picture dropped on the profile picture becomes it; with several, the fir
 
 test('a file let go where nothing takes one is refused, and dragged words are left alone', async ({ as }) => {
   const { page } = await as('pat');
-  await page.goto('/settings');
+  await page.goto('/settings?tab=profile');
   await expect(page.getByTestId('profile-picture')).toBeVisible();
   const outcome = await page.evaluate(() => {
     const fire = (type: string, data: DataTransfer, target: Element) => {

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, CircleCheck, LoaderCircle, RefreshCw, Unplug } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { calendarApi, type GoogleCalendarStatus } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { formatRelativeTime } from '@/shared/utils/cn';
 
 /** Google's four colours, small, so the button says whose calendar it is without a logo. */
@@ -99,7 +99,7 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
 
   if (!data.connected) {
     return (
-      <Button variant="outline" size="sm" className="h-9" onClick={connect} disabled={busy !== null}>
+      <Button variant="outline" className="justify-start" onClick={connect} disabled={busy !== null}>
         {busy === 'connect' ? <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
         Connect Google Calendar
       </Button>
@@ -108,13 +108,13 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
 
   return (
     <>
-      <Button variant="outline" size="sm" className="h-9" onClick={() => setOpen(true)} aria-label="Google Calendar settings">
+      <Button variant="outline" className="justify-start" onClick={() => setOpen(true)} aria-label="Google Calendar settings">
         <GoogleMark />
         Google Calendar
         {data.needsReconnect || data.lastError ? (
-          <TriangleExclamationPoint className="ml-1.5 h-4 w-4 text-amber-500" aria-label="Needs attention" />
+          <TriangleExclamationPoint className="ml-auto size-4 text-warning" aria-label="Needs attention" />
         ) : (
-          <CircleCheck className="ml-1.5 h-4 w-4 text-emerald-600" aria-label="Connected" />
+          <CircleCheck className="ml-auto size-4 text-success" aria-label="Connected" />
         )}
       </Button>
 
@@ -139,12 +139,12 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
               <li>Your manager can see the names of your Google meetings, except ones marked private there.</li>
             </ul>
             {data.needsReconnect ? (
-              <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              <p role="alert" className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle p-2 text-warning-subtle-foreground">
                 <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 Google no longer lets TeamUp in. Connect again to carry on.
               </p>
             ) : data.lastError ? (
-              <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+              <p role="alert" className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle p-2 text-warning-subtle-foreground">
                 <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {data.lastError}
               </p>

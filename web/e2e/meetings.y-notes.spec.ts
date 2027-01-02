@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from './support/fixtures';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The meeting note-taker in a real call on the real LiveKit: it joins visibly,
 // sends what people say to speech to text, and when the call ends writes the
@@ -68,10 +69,10 @@ test.describe('meeting notes', () => {
     test.setTimeout(240_000);
     const olivia = await as('owner');
     await olivia.page.goto('/organization');
-    await olivia.page.getByRole('tab', { name: 'Meeting notes' }).click();
+    await sectionLink(olivia.page, 'Meeting notes').click();
     await olivia.page.getByLabel('Sarvam API key').fill('sk-sarvam-test');
     await olivia.page.getByLabel('API key', { exact: true }).fill('sk-ant-test');
-    await olivia.page.getByRole('button', { name: 'Save' }).click();
+    await olivia.page.getByRole('button', { name: 'Save changes' }).click();
     // Pointed at the stand-in through the API, as the page offers no address for Sarvam or Claude.
     // A saved key does not follow a changed address by itself, so the keys go with it.
     const owner = await apiAs('owner');
@@ -86,7 +87,7 @@ test.describe('meeting notes', () => {
       },
     });
     await olivia.page.reload();
-    await olivia.page.getByRole('tab', { name: 'Meeting notes' }).click();
+    await sectionLink(olivia.page, 'Meeting notes').click();
     await expect(olivia.page.getByLabel('Sarvam API key')).toHaveAttribute('placeholder', /Saved/);
     await olivia.page.getByRole('switch').click();
     await expect(olivia.page.getByTestId('notetaker-state')).toHaveText('On, and ready.');
@@ -133,11 +134,11 @@ test.describe('meeting notes', () => {
     // 30 s give or take a quarter: up to about 110 s.
     await expect.poll(told('minutes.failed'), { timeout: 150_000, intervals: [3_000] }).toBe(true);
 
-    // Alice finds the meeting on the Meeting notes page.
+    // Alice finds the meeting in the Notes tab of Meetings; the old address still leads there.
     const page = aliceSession.page;
-    await page.goto('/chat');
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Meeting notes' }).click();
-    await expect(page.getByRole('heading', { name: 'Meeting notes', level: 1 })).toBeVisible();
+    await page.goto('/meeting-notes');
+    await expect(page).toHaveURL(/\/meetings\/notes$/);
+    await expect(page.getByRole('link', { name: 'Notes', exact: true })).toHaveAttribute('aria-current', 'page');
     const row = page.getByTestId('meeting-note').filter({ hasText: title });
     await expect(row).toContainText('Not written');
     await expect(row).toContainText('Olivia Owner');

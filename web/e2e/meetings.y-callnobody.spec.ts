@@ -26,7 +26,7 @@ async function newPerson(label: string): Promise<{ person: Person & { key: strin
   return { person, id, api };
 }
 
-const callButton = (page: Page) => page.getByRole('button', { name: 'Call', exact: true });
+const callButton = (page: Page) => page.getByRole('button', { name: 'Start a call', exact: true });
 const header = (page: Page, name: string) => page.locator('h2').filter({ hasText: name });
 
 async function deactivate(id: string) {
@@ -50,7 +50,7 @@ test.describe('a call with nobody else in it', () => {
     await expect(page.getByText('1 member', { exact: true })).toBeVisible();
     await expect(callButton(page)).toHaveCount(0);
     // The rest of the header is as it always is.
-    await expect(page.getByRole('button', { name: 'Channel settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Channel details' })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/channel-of-one.png` });
 
     const res = await page.request.post('/api/calls', { data: { channelId: channel.id, callType: 'audio' } });
@@ -111,7 +111,7 @@ test.describe('a call with nobody else in it', () => {
     await api.dispose();
     const { page } = await as(person);
     await page.goto('/calls');
-    await page.getByRole('button', { name: 'New Call' }).click();
+    await page.getByRole('button', { name: 'Call now' }).click();
     const dialog = page.getByRole('dialog', { name: 'Start a call' });
     const start = dialog.getByRole('button', { name: 'Start call' });
     await expect(start).toBeDisabled();

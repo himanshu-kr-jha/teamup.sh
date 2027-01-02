@@ -59,7 +59,7 @@ test.describe('call and message sounds', () => {
     await owner.post(`/channels/${room.id}/messages`, { content: `hello ${Date.now()}` });
     await expect.poll(() => sounds(alice.page), { timeout: 15_000 }).toContain('notification');
 
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(alice.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
     // By name, not by email address.
     await expect(alice.page.getByText('Olivia Owner is calling.')).toBeVisible();

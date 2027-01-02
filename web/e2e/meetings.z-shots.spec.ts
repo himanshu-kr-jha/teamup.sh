@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { PEOPLE } from './support/people';
 import { layoutProblems } from './support/layout';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog } from './support/meetings';
+import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog, createOnCalendar, openCallLog } from './support/meetings';
 
 /**
  * Every screen this feature added, in each role, at a computer and a phone width,
@@ -59,6 +59,14 @@ for (const viewport of VIEWPORTS) {
       const found: string[] = [];
       const notes: string[] = [];
       const open = (who: keyof typeof PEOPLE) => as(who, { width: viewport.width, height: viewport.height, theme });
+      /** Sharing is in the control bar on a laptop, and under More on a phone (round one, ticket 09). */
+      const shareControl = async (page: Page, name: string) => {
+        if (viewport.width >= 640) return page.getByRole('button', { name }).click();
+        await page.getByRole('button', { name: 'More call controls' }).click();
+        await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'More' })).toHaveCount(0);
+      };
       const shoot = async (s: Session, label: string, name: string) => {
         const page = s.page;
         await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b)/);
@@ -103,18 +111,18 @@ for (const viewport of VIEWPORTS) {
       }
 
       // Calls with the standing room pinned, and the admin's dialog.
-      await owner.page.goto('/calls');
-      await expect(owner.page.getByRole('region', { name: 'Standing meetings' }).getByRole('heading', { name: standing.name })).toBeVisible();
+      await owner.page.goto('/meetings/standups');
+      await expect(owner.page.getByRole('region', { name: 'Stand-ups' }).getByRole('heading', { name: standing.name })).toBeVisible();
       await shoot(owner, 'admin', 'calls-standing');
-      await owner.page.getByRole('button', { name: 'New', exact: true }).click();
+      await owner.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
       await expect(owner.page.getByRole('dialog')).toBeVisible();
       await shoot(owner, 'admin', 'standing-dialog');
       await owner.page.keyboard.press('Escape');
       await owner.page.getByRole('button', { name: `Archive ${standing.name}` }).click();
       await shoot(owner, 'admin', 'standing-archive-confirm');
       await owner.page.keyboard.press('Escape');
-      await alice.page.goto('/calls');
-      await expect(alice.page.getByRole('region', { name: 'Standing meetings' }).getByRole('heading', { name: standing.name })).toBeVisible();
+      await alice.page.goto('/meetings/standups');
+      await expect(alice.page.getByRole('region', { name: 'Stand-ups' }).getByRole('heading', { name: standing.name })).toBeVisible();
       await shoot(alice, 'employee', 'calls-standing');
 
       // Attendance by day, as each role reads it.
@@ -150,7 +158,7 @@ for (const viewport of VIEWPORTS) {
       await expect(mia.page.getByRole('main').getByRole('button', { name: /Design review|Deep work/ }).first()).toBeVisible();
       await shoot(mia, 'manager', 'calendar-others-titles');
       await owner.page.goto(`/calendar?date=${today}`);
-      await expect(owner.page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+      await expect(owner.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
       await idle(owner.page);
       await shoot(owner, 'admin', 'calendar-own');
       // The owner's day is the fullest, so one of these may be folded among others.
@@ -165,12 +173,12 @@ for (const viewport of VIEWPORTS) {
         await shoot(alice, 'employee', 'calendar-overflow-list');
         await alice.page.keyboard.press('Escape');
       }
-      await alice.page.getByRole('button', { name: 'Block time' }).click();
+      await createOnCalendar(alice.page, 'Block time');
       await expect(alice.page.getByRole('dialog')).toBeVisible();
       await shoot(alice, 'employee', 'calendar-block-dialog');
       await alice.page.keyboard.press('Escape');
       await mia.page.goto(`/calendar?date=${today}`);
-      await mia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(mia.page, 'Create meeting');
       const dialog = mia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill('Check in');
       await dialog.getByLabel('Starts', { exact: true }).fill(`${today}T14:00`);
@@ -199,8 +207,8 @@ for (const viewport of VIEWPORTS) {
       await joinCall(owner.page, call.id);
       await joinCall(pat.page, call.id);
       await waitForLog(ownerApi, call.id, 'both connected', (l) => l.sessions.filter((s) => !s.leftAt).length === 2);
-      await expect(owner.page.getByText(/In a call \u00b7 2/)).toBeVisible();
-      await expect(pat.page.getByText(/In a call \u00b7 2/)).toBeVisible();
+      await expect(owner.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
+      await expect(pat.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
       await shoot(owner, 'admin', 'call-two');
       await shoot(pat, 'member', 'call-two');
       await sam.page.goto(`/calls/${call.id}`);
@@ -215,16 +223,16 @@ for (const viewport of VIEWPORTS) {
       await expect(sam.page.getByText('You were not let in')).toBeVisible();
       await shoot(sam, 'unrelated', 'call-denied');
       // Somebody else gets the other-organization screen.
-      await pat.page.getByRole('button', { name: 'Share your screen' }).click();
+      await shareControl(pat.page, 'Share your screen');
       await expect(owner.page.getByText(`${PEOPLE.pat.name} is presenting`)).toBeVisible();
       await shoot(owner, 'admin', 'call-screen-share');
       await shoot(pat, 'member', 'call-sharing');
-      await owner.page.getByRole('button', { name: 'Show the call log' }).click();
+      await openCallLog(owner.page);
       await expect(owner.page.getByRole('dialog')).toBeVisible();
       await expect(owner.page.getByRole('dialog').getByText(`${PEOPLE.sam.name} asked to join`)).toBeVisible();
       await shoot(owner, 'admin', 'call-log');
       await owner.page.keyboard.press('Escape');
-      await pat.page.getByRole('button', { name: 'Stop sharing your screen' }).click();
+      await shareControl(pat.page, 'Stop sharing your screen');
       await leaveCall(pat.page);
       await leaveCall(owner.page);
 

@@ -1,8 +1,9 @@
+import { Button } from '@teamup/ui/button';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/shared/api/client';
-import { DropdownMenuItem } from '@/shared/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@teamup/ui/dropdown-menu';
 import { shortcutText } from '@/shared/shortcuts/catalogue';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { singleKeysOn } from '@/shared/shortcuts/preference';
@@ -111,14 +112,14 @@ function QuickLookPanel({
       role="complementary"
       aria-label="Quick look"
       data-testid="quick-look"
-      className="fixed inset-0 z-50 flex flex-col bg-background outline-none duration-200 animate-in fade-in-0 slide-in-from-bottom-4 md:bottom-0 md:left-auto md:right-0 md:top-16 md:z-40 md:w-[min(40rem,calc(100vw-4rem))] md:border-l md:border-border md:shadow-2xl md:slide-in-from-bottom-0 md:slide-in-from-right-8 xl:w-[44rem]"
+      className="fixed inset-0 z-50 flex flex-col bg-background outline-none duration-200 animate-in fade-in-0 slide-in-from-bottom-4 md:bottom-0 md:left-auto md:right-0 md:top-16 md:z-40 lg:top-0 md:w-[min(40rem,calc(100vw-4rem))] md:border-l md:border-border md:shadow-2xl md:slide-in-from-bottom-0 md:slide-in-from-right-8 xl:w-[44rem]"
     >
       {isError && byKey ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="font-medium">There is no task {peek.toUpperCase()}.</p>
-          <button type="button" onClick={onClose} className="text-sm text-primary hover:underline">
+          <Button variant="outline" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       ) : taskId ? (
         <TaskBody key={taskId} taskId={taskId} variant="peek" onClose={onClose} peekHref={(t) => href(t)} />

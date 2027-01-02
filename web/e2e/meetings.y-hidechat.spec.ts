@@ -109,7 +109,7 @@ test.describe('hiding a conversation', () => {
     await patPhone.page.keyboard.press('Escape');
 
     await page.evaluate(() => document.documentElement.classList.add('dark'));
-    await page.getByRole('link', { name: 'Conversations' }).click();
+    await page.goto('/chat');
     await rowButton.hover();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${shots}/hide-chat__1280__hover__dark.png` });
