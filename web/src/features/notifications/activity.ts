@@ -19,8 +19,9 @@ export interface ActivityItem {
   createdAt: string;
 }
 
-export type ActivityTab = 'all' | 'mentions' | 'approvals' | 'feeds';
+export type ActivityTab = 'all' | 'mentions' | 'approvals' | 'tasks' | 'calls' | 'feeds';
 
+/** The tabs on a computer, as drawn: approvals open beside the list there. */
 export const ACTIVITY_TABS: { id: ActivityTab; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'mentions', label: 'Mentions' },
@@ -28,11 +29,23 @@ export const ACTIVITY_TABS: { id: ActivityTab; label: string }[] = [
   { id: 'feeds', label: 'Feeds' },
 ];
 
+/** The tabs on a phone, as drawn. */
+export const PHONE_TABS: { id: ActivityTab; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'mentions', label: 'Mentions' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'calls', label: 'Calls' },
+  { id: 'feeds', label: 'Feeds' },
+];
+
+/** Every tab either screen has, for reading one from the address. */
+export const ALL_TABS: ActivityTab[] = ['all', 'mentions', 'approvals', 'tasks', 'calls', 'feeds'];
+
 /** Somebody asks you to decide something: leave, access to a project, a password reset. */
 const APPROVALS = new Set(['leave.asked', 'access.requested', 'password.reset_requested']);
 
-/** The tab an item belongs under besides All, if any. */
-export function tabOf(type: string): Exclude<ActivityTab, 'all'> | null {
+/** The tab an item belongs under besides All, if any (Tasks and Calls aside, which a phone adds). */
+export function tabOf(type: string): Exclude<ActivityTab, 'all' | 'tasks' | 'calls'> | null {
   if (type.endsWith('.mention')) return 'mentions';
   if (APPROVALS.has(type)) return 'approvals';
   // Events from the tools the team uses: a feed's alerts, and pull requests and builds.
@@ -41,7 +54,11 @@ export function tabOf(type: string): Exclude<ActivityTab, 'all'> | null {
 }
 
 export function inTab(item: Pick<ActivityItem, 'type'>, tab: ActivityTab): boolean {
-  return tab === 'all' || tabOf(item.type) === tab;
+  if (tab === 'all') return true;
+  // A mention in a task is a mention; the phone's Tasks and Calls hold the rest of each.
+  if (tab === 'tasks') return item.type.startsWith('task.') && !item.type.endsWith('.mention');
+  if (tab === 'calls') return item.type.startsWith('call.') || item.type.startsWith('recording.');
+  return tabOf(item.type) === tab;
 }
 
 /** The calendar, on the day the meeting is, when the notification says which. */

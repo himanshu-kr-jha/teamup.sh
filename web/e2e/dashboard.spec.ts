@@ -3,7 +3,7 @@ import { Api } from './support/api';
 import { PEOPLE, readState, TASKS } from './support/people';
 import { createTaskInUi, expect, localDay, openTasks, signIn, tabNames, test, tileCounts } from './support/fixtures';
 import { sectionLink, memberRow } from './support/settings';
-import { openAccount, signOut } from './support/frame';
+import { openThemeChoices, signOut } from './support/frame';
 
 // One seeded organization, changed by some of these tests, so they run in file
 // order (one worker). A failure does not stop the ones after it: each says what
@@ -825,13 +825,13 @@ test.describe('51. the chosen theme', () => {
     const { page } = await as('alice', { theme: 'dark' });
     await openTasks(page, '?tab=overview');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await openAccount(page);
+    await openThemeChoices(page);
     await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
 
     await page.getByRole('menuitemradio', { name: 'Light' }).click();
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
     expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('light');
-    await openAccount(page);
+    await openThemeChoices(page);
     await expect(page.getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -841,7 +841,7 @@ test.describe('51. the chosen theme', () => {
     await sectionLink(page, 'Appearance').click();
     await pickOption(page, page.getByLabel('Theme'), 'Dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await openAccount(page);
+    await openThemeChoices(page);
     await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
   });
 });

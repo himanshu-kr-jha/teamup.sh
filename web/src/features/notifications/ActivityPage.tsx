@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -5,6 +6,7 @@ import {
   Bell,
   CalendarCheck,
   CalendarDays,
+  Check,
   CheckCheck,
   FileText,
   FolderOpen,
@@ -12,6 +14,7 @@ import {
   KeyRound,
   Mail,
   MessageSquare,
+  MousePointerClick,
   SquareCheckBig,
   UserCheck,
   Video,
@@ -26,12 +29,15 @@ import { ListRow } from '@teamup/ui/list-row';
 import { SkeletonRows } from '@teamup/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
 import { useToast } from '@teamup/ui/use-toast';
-import { notificationsApi } from '@/shared/api/client';
+import { leaveApi, notificationsApi, type LeaveRequest } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
 import { previewText } from '@/shared/richText/format';
 import { cn } from '@/shared/utils/cn';
-import { ACTIVITY_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem, type ActivityTab } from './activity';
+import { useIsWide } from '@/features/layout/useIsWide';
+import { useOpenChat } from '@/features/search/useOpenChat';
+import { daysText } from '@/features/leave/leave';
+import { ACTIVITY_TABS, ALL_TABS, PHONE_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem, type ActivityTab } from './activity';
 
 /** As many as the page asks for: the bell showed 30, a page has room for a long history. */
 export const ACTIVITY_LIMIT = 100;
@@ -75,6 +81,8 @@ const EMPTY: Record<ActivityTab, { title: string; text: string }> = {
     title: 'Nothing to approve',
     text: 'Leave requests, asks for access to a project and password resets that wait for you show here.',
   },
+  tasks: { title: 'No task news', text: 'Tasks given to you, comments on them and changes to their status show here.' },
+  calls: { title: 'No calls', text: 'Missed calls and recordings that are ready show here.' },
   feeds: { title: 'No feed alerts', text: 'Alerts from the feeds you get and news about your pull requests show here.' },
 };
 
@@ -82,16 +90,30 @@ function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: () => void; onDismiss: () => Promise<void> }) {
+function ActivityRow({
+  item,
+  selected,
+  wide,
+  onOpen,
+  onDismiss,
+}: {
+  item: ActivityItem;
+  selected: boolean;
+  wide: boolean;
+  onOpen: () => void;
+  onDismiss: () => Promise<void>;
+}) {
   const { icon: Icon, tone } = lookOf(item.type);
   const unread = !item.readAt;
   const place = placeOf(item.type);
   const body = previewText(item.body ?? '');
   return (
-    <li className={cn('group relative border-b border-border last:border-b-0', unread && 'bg-primary-subtle/30')}>
+    // A phone tints what is unread, as drawn; a computer tints only the one open beside the list.
+    <li className={cn('group relative border-b border-border', unread && !wide && 'bg-primary-subtle/30')}>
       <ListRow
         asChild
         unread={unread}
+        selected={selected}
         leading={
           <span className={cn('flex size-9 items-center justify-center rounded-lg [&_svg]:size-[1.125rem]', tone)} aria-hidden="true">
             <Icon />
@@ -106,7 +128,7 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
             </span>
           </>
         }
-        subtitle={body || undefined}
+        subtitle={body ? <span className="text-foreground/80">{body}</span> : undefined}
         meta={place ?? undefined}
         trailing={
           <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()} className="tabular-nums">
@@ -115,14 +137,17 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
         }
         // Dismiss sits under the time, in the time's column, so the words keep the row's width on a phone.
         // The least height keeps it clear of the time when a row has only a title.
-        className="min-h-[4.75rem] items-start py-3 pl-2 pr-3 sm:pl-3 sm:pr-4"
+        className="min-h-[4.75rem] items-start gap-3 py-3.5 pl-2 pr-4"
       >
         <Button
           variant="ghost"
           data-activity-item
           onClick={onOpen}
           // The library's button made into a whole row: its height, words and icon size are the row's.
-          className="h-auto justify-start whitespace-normal rounded-none font-normal hover:bg-accent/60 active:translate-y-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-[1.125rem]"
+          className={cn(
+            'h-auto justify-start whitespace-normal rounded-none font-normal active:translate-y-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-[1.125rem]',
+            selected ? 'hover:bg-primary-subtle/80' : 'hover:bg-accent/60'
+          )}
         />
       </ListRow>
       <IconButton
@@ -131,7 +156,7 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
         size="sm"
         onClick={onDismiss}
         // On a mouse it shows on hover or focus; on a touch screen, where there is no hover, always.
-        className="absolute bottom-2 right-1.5 text-muted-foreground sm:right-2.5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100"
+        className="absolute bottom-2 right-2.5 text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100"
       >
         <X aria-hidden="true" />
       </IconButton>
@@ -139,7 +164,21 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
   );
 }
 
-function ActivityList({ items, tab, onOpen, onDismiss }: { items: ActivityItem[]; tab: ActivityTab; onOpen: (n: ActivityItem) => void; onDismiss: (n: ActivityItem) => Promise<void> }) {
+function ActivityList({
+  items,
+  tab,
+  selectedId,
+  wide,
+  onOpen,
+  onDismiss,
+}: {
+  items: ActivityItem[];
+  tab: ActivityTab;
+  selectedId: string | null;
+  wide: boolean;
+  onOpen: (n: ActivityItem) => void;
+  onDismiss: (n: ActivityItem) => Promise<void>;
+}) {
   const shown = items.filter((n) => inTab(n, tab));
   if (shown.length === 0) {
     const empty = EMPTY[tab];
@@ -155,12 +194,12 @@ function ActivityList({ items, tab, onOpen, onDismiss }: { items: ActivityItem[]
         const id = `activity-day-${tab}-${i}`;
         return (
           <section key={day.label} aria-labelledby={id}>
-            <h2 id={id} className="px-4 pb-1 pt-4 text-caption font-semibold text-muted-foreground">
+            <h2 id={id} className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">
               {day.label}
             </h2>
             <ul>
               {day.items.map((n) => (
-                <ActivityRow key={n.id} item={n} onOpen={() => onOpen(n)} onDismiss={() => onDismiss(n)} />
+                <ActivityRow key={n.id} item={n} selected={n.id === selectedId} wide={wide} onOpen={() => onOpen(n)} onDismiss={() => onDismiss(n)} />
               ))}
             </ul>
           </section>
@@ -170,6 +209,146 @@ function ActivityList({ items, tab, onOpen, onDismiss }: { items: ActivityItem[]
         <p className="px-4 pt-4 text-caption text-muted-foreground">Showing the latest {ACTIVITY_LIMIT}. Dismiss old ones to see earlier activity.</p>
       )}
     </div>
+  );
+}
+
+/** Opens beside the list on a computer: a leave request to decide there and then. */
+const OPENS_BESIDE = new Set(['leave.asked']);
+
+const dayOf = (ymd: string) =>
+  new Date(`${ymd}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+function leaveDates(r: LeaveRequest): string {
+  if (r.part !== 'full') return `${dayOf(r.startsOn)}, ${r.part === 'morning' ? 'morning' : 'afternoon'}`;
+  if (!r.endsOn) return `From ${dayOf(r.startsOn)}`;
+  if (r.endsOn === r.startsOn) return dayOf(r.startsOn);
+  return `${dayOf(r.startsOn)} – ${dayOf(r.endsOn)}`;
+}
+
+const STATE_WORDS: Record<string, string> = {
+  pending: 'needs your approval',
+  approved: 'approved',
+  rejected: 'turned down',
+  withdrawn: 'withdrawn',
+};
+
+/**
+ * A leave request, beside the list: who, which days, the type and what it
+ * leaves them, their note, and Approve, Decline or a message to them. Once it
+ * is decided, what was decided, with nothing left to press.
+ */
+function LeaveDetails({ item }: { item: ActivityItem }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const openChat = useOpenChat();
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const leaveId = typeof item.data?.leaveId === 'string' ? item.data.leaveId : null;
+  const requests = useQuery({ queryKey: ['leave', 'requests'], queryFn: () => leaveApi.requests() });
+  const request = requests.data ? [...requests.data.pending, ...requests.data.recent].find((r) => r.id === leaveId) : undefined;
+
+  if (requests.isPending) return <SkeletonRows rows={4} label="Loading the request" />;
+  if (requests.isError) {
+    return (
+      <EmptyState
+        icon={<CalendarCheck />}
+        title="Could not load the request"
+        actions={
+          <Button variant="outline" onClick={() => requests.refetch()}>
+            Retry
+          </Button>
+        }
+      >
+        {apiErrorMessage(requests.error, 'Check your connection, then try again.')}
+      </EmptyState>
+    );
+  }
+  if (!request) {
+    return (
+      <EmptyState icon={<CalendarCheck />} title="This request is no longer here">
+        It was decided more than 30 days ago, withdrawn, or it is not yours to decide.
+      </EmptyState>
+    );
+  }
+
+  const first = request.userName.split(' ')[0] || request.userName;
+  const waiting = request.status === 'pending';
+  const decide = async (approve: boolean) => {
+    setBusy(approve ? 'approve' : 'reject');
+    try {
+      await (approve ? leaveApi.approve(request.id, '') : leaveApi.reject(request.id, ''));
+      toast.success(approve ? `Approved. ${first} is told.` : `Declined. ${first} is told.`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, approve ? 'Could not approve that request.' : 'Could not decline that request.'));
+    } finally {
+      setBusy(null);
+      void queryClient.invalidateQueries({ queryKey: ['leave'] });
+    }
+  };
+  const message = async () => {
+    const id = await openChat(request.userId);
+    if (id) navigate(`/chat/${id}`);
+  };
+  const type = [request.typeName ? `${request.typeName} leave` : '', waiting && request.left !== null && request.overBy === 0 ? `${daysText(request.left)} left after this` : '']
+    .filter(Boolean)
+    .join(' · ');
+  const rows: [string, string][] = [
+    ['Dates', leaveDates(request)],
+    ...(type ? ([['Type', type]] as [string, string][]) : []),
+    ...(request.note ? ([['Note', request.note]] as [string, string][]) : []),
+  ];
+
+  return (
+    <div className="max-w-2xl">
+      <p className="text-caption font-semibold text-muted-foreground">Leave request · {STATE_WORDS[request.status] ?? request.status}</p>
+      <h2 className="mt-2 text-section font-bold break-words">
+        {request.userName} asked for {request.days !== undefined ? daysText(request.days) : 'time'} off
+      </h2>
+      <dl className="mt-5 grid grid-cols-[7.5rem_1fr] gap-x-4 gap-y-2.5 text-small">
+        {rows.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="min-w-0 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {waiting && request.overBy > 0 && (
+        <p className="mt-3 text-small font-medium text-warning-subtle-foreground">Over the allowance by {daysText(request.overBy)}</p>
+      )}
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {waiting && (
+          <>
+            <Button className="bg-success text-success-foreground hover:bg-success/90" disabled={busy !== null} onClick={() => void decide(true)}>
+              <Check aria-hidden="true" />
+              Approve
+            </Button>
+            <Button variant="outline" disabled={busy !== null} onClick={() => void decide(false)}>
+              <X aria-hidden="true" />
+              Decline
+            </Button>
+          </>
+        )}
+        <Button variant="ghost" onClick={() => void message()}>
+          <MessageSquare aria-hidden="true" />
+          Message {first}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The right-hand side on a computer: the item open beside the list, or what opens there. */
+function DetailsPane({ item }: { item: ActivityItem | undefined }) {
+  return (
+    <section aria-label="Details" className="hidden min-w-0 flex-1 overflow-y-auto px-9 py-7 lg:block">
+      {item ? (
+        <LeaveDetails key={item.id} item={item} />
+      ) : (
+        <EmptyState icon={<MousePointerClick />} title="Approvals open here">
+          Pick a leave request to approve or decline it without leaving Activity. Everything else opens where it happened.
+        </EmptyState>
+      )}
+    </section>
   );
 }
 
@@ -218,7 +397,7 @@ function DesktopNotificationsBlocked() {
 }
 
 function isTab(value: string | null): value is ActivityTab {
-  return ACTIVITY_TABS.some((t) => t.id === value);
+  return ALL_TABS.some((t) => t === value);
 }
 
 /**
@@ -231,9 +410,14 @@ export function ActivityPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const wide = useIsWide();
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
+  const tabs = wide ? ACTIVITY_TABS : PHONE_TABS;
   const tab: ActivityTab = isTab(asked) ? asked : 'all';
+  // A tab the address names that this screen does not draw still shows, at the end.
+  const shownTabs = tabs.some((t) => t.id === tab) ? tabs : [...tabs, ...ACTIVITY_TABS.filter((t) => t.id === tab)];
+  const selectedId = wide ? params.get('item') : null;
 
   const { data: countData } = useQuery({
     queryKey: COUNT_KEY,
@@ -248,6 +432,7 @@ export function ActivityPage() {
   });
   const items: ActivityItem[] = (list.data?.data as ActivityItem[] | undefined) ?? [];
   const waiting = items.filter((n) => !n.readAt && tabOf(n.type) === 'approvals').length;
+  const selected = items.find((n) => n.id === selectedId && OPENS_BESIDE.has(n.type));
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['notifications'] });
 
@@ -262,6 +447,13 @@ export function ActivityPage() {
         .markRead(n.id)
         .catch((err) => toast.error(apiErrorMessage(err, 'Could not mark that as read.')))
         .finally(refresh);
+    }
+    // On a computer a leave request opens beside the list, to decide there.
+    if (wide && OPENS_BESIDE.has(n.type)) {
+      const next = new URLSearchParams(params);
+      next.set('item', n.id);
+      setParams(next, { replace: true });
+      return;
     }
     const to = destination(n);
     if (to && 'path' in to) navigate(to.path);
@@ -295,22 +487,27 @@ export function ActivityPage() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-background">
-      <Tabs value={tab} onValueChange={choose} className="flex min-h-0 flex-1 flex-col">
-        <div className="mx-auto w-full max-w-3xl shrink-0 border-b border-border px-4 pb-3 pt-4 lg:pt-6">
-          <div className="flex min-h-9 items-center gap-3">
-            <h1 className="flex min-w-0 flex-1 items-baseline gap-2 text-page font-semibold">
+    <div className="flex h-full overflow-hidden bg-background">
+      <Tabs
+        value={tab}
+        onValueChange={choose}
+        // As drawn: the list a column of its own beside the details on a computer, the whole screen on a phone.
+        className={cn('flex min-h-0 min-w-0 flex-1 flex-col', wide && 'max-w-[27.5rem] border-r border-border')}
+      >
+        <div className="shrink-0">
+          <div className={cn('flex items-center gap-2 px-4', wide ? 'h-14 border-b border-border' : 'min-h-9 pt-4')}>
+            <h1 className={cn('flex min-w-0 flex-1 items-baseline gap-2 font-bold', wide ? 'text-large' : 'text-page')}>
               Activity
               {unread > 0 && <span className="text-small font-normal text-muted-foreground tabular-nums">{unread > 99 ? '99+' : unread} new</span>}
             </h1>
             {unread > 0 && (
-              <IconButton label="Mark all read" onClick={markAll} className="text-muted-foreground">
+              <IconButton label="Mark all read" title="Mark all read" onClick={markAll} className={wide ? 'text-muted-foreground' : 'text-primary'}>
                 <CheckCheck aria-hidden="true" />
               </IconButton>
             )}
           </div>
-          <TabsList aria-label="Show" className="mt-3 h-auto flex-wrap justify-start gap-2 bg-transparent p-0">
-            {ACTIVITY_TABS.map((t) => {
+          <TabsList aria-label="Show" className="h-auto w-full flex-nowrap justify-start gap-1.5 overflow-x-auto bg-transparent px-4 py-3 [scrollbar-width:none]">
+            {shownTabs.map((t) => {
               const count = t.id === 'approvals' ? waiting : 0;
               return (
                 <TabsTrigger
@@ -318,8 +515,8 @@ export function ActivityPage() {
                   value={t.id}
                   aria-label={count ? `${t.label}, ${count} unread` : undefined}
                   className={cn(
-                    'relative h-8 gap-1.5 rounded-full border border-border px-3 text-small font-medium text-foreground hover:bg-accent',
-                    'data-[state=active]:border-foreground data-[state=active]:bg-foreground data-[state=active]:text-background data-[state=active]:shadow-none',
+                    'relative h-8 shrink-0 gap-1.5 rounded-full border border-border px-3 text-small font-medium text-foreground hover:bg-accent',
+                    'data-[state=active]:border-foreground data-[state=active]:bg-foreground data-[state=active]:font-semibold data-[state=active]:text-background data-[state=active]:shadow-none',
                     // A 44 px tap area on a touch screen, without a bigger chip.
                     "coarse:after:absolute coarse:after:inset-x-0 coarse:after:-inset-y-1.5 coarse:after:content-['']"
                   )}
@@ -333,33 +530,32 @@ export function ActivityPage() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl">
-            <DesktopNotificationsBanner />
-            {ACTIVITY_TABS.map((t) => (
-              <TabsContent key={t.id} value={t.id} className="mt-0 focus-visible:ring-inset focus-visible:ring-offset-0">
-                {list.isPending ? (
-                  <SkeletonRows rows={6} label="Loading activity" />
-                ) : list.isError ? (
-                  <EmptyState
-                    icon={<Bell />}
-                    title="Could not load your activity"
-                    actions={
-                      <Button variant="outline" onClick={() => list.refetch()}>
-                        Retry
-                      </Button>
-                    }
-                  >
-                    {apiErrorMessage(list.error, 'Check your connection, then try again.')}
-                  </EmptyState>
-                ) : (
-                  <ActivityList items={items} tab={t.id} onOpen={open} onDismiss={dismiss} />
-                )}
-              </TabsContent>
-            ))}
-            <DesktopNotificationsBlocked />
-          </div>
+          <DesktopNotificationsBanner />
+          {shownTabs.map((t) => (
+            <TabsContent key={t.id} value={t.id} className="mt-0 focus-visible:ring-inset focus-visible:ring-offset-0">
+              {list.isPending ? (
+                <SkeletonRows rows={6} label="Loading activity" />
+              ) : list.isError ? (
+                <EmptyState
+                  icon={<Bell />}
+                  title="Could not load your activity"
+                  actions={
+                    <Button variant="outline" onClick={() => list.refetch()}>
+                      Retry
+                    </Button>
+                  }
+                >
+                  {apiErrorMessage(list.error, 'Check your connection, then try again.')}
+                </EmptyState>
+              ) : (
+                <ActivityList items={items} tab={t.id} selectedId={selected?.id ?? null} wide={wide} onOpen={open} onDismiss={dismiss} />
+              )}
+            </TabsContent>
+          ))}
+          <DesktopNotificationsBlocked />
         </div>
       </Tabs>
+      {wide && <DetailsPane item={selected} />}
     </div>
   );
 }

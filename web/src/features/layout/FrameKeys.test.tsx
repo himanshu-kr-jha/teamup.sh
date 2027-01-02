@@ -11,9 +11,10 @@ vi.mock('@/shared/shortcuts/ShortcutsProvider', () => ({
   useShortcut: (id: string, handler: () => unknown) => bound.set(id, handler),
 }));
 vi.mock('./useIsWide', () => ({ useIsWide: () => true }));
-vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => ({ chats: 0, tasks: 0, mail: 0, activity: 3 }) }));
+vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => ({ chats: 2, tasks: 0, mail: 0, activity: 3 }) }));
+vi.mock('@/shared/shortcuts/catalogue', async (real) => ({ ...(await real<object>()), shortcutText: (id: string) => (id === 'palette' ? 'Ctrl+K' : 'Ctrl+.') }));
 
-import { FOCUS_NOTE_MS, FocusViewBar, FrameKeys } from './FrameKeys';
+import { FOCUS_NOTE_MS, FocusViewBar, FocusViewButtons, FrameKeys } from './FrameKeys';
 import { useUIStore } from '@/shared/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,7 +32,7 @@ async function render(ui: React.ReactElement) {
 beforeEach(() => {
   bound.clear();
   localStorage.clear();
-  useUIStore.setState({ sidebarOpen: true, focusView: false });
+  useUIStore.setState({ sidebarOpen: true, focusView: false, focusListShown: false });
 });
 
 afterEach(() => {
@@ -92,5 +93,36 @@ describe('the way out of focus view', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the buttons a page’s header carries in focus view', () => {
+  it('are not there outside focus view', async () => {
+    await render(<FocusViewButtons />);
+    expect(host!.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('bring back the sidebar, with Activity’s number, and show the conversations, with the unread count', async () => {
+    useUIStore.setState({ focusView: true });
+    await render(<FocusViewButtons />);
+    const sidebar = host!.querySelector<HTMLButtonElement>('button[aria-label="Show sidebar, 3 unread notifications"]')!;
+    const list = host!.querySelector<HTMLButtonElement>('button[aria-label="Show conversations, 2 chats with unread messages"]')!;
+    expect(sidebar.textContent).toContain('3');
+    expect(list.textContent).toContain('2');
+    await act(async () => list.click());
+    expect(useUIStore.getState().focusListShown).toBe(true);
+    expect(list.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => sidebar.click());
+    expect(useUIStore.getState().focusView).toBe(false);
+    // Leaving focus view forgets the list was asked for.
+    expect(useUIStore.getState().focusListShown).toBe(false);
+  });
+});
+
+describe('the note in focus view', () => {
+  it('says Ctrl+K jumps to another conversation, as drawn', async () => {
+    useUIStore.setState({ focusView: true });
+    await render(<FocusViewBar />);
+    expect(host!.textContent).toContain('Focus view · Ctrl+K to jump to another conversation');
   });
 });

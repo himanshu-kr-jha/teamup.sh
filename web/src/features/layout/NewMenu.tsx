@@ -54,11 +54,11 @@ export function NewMenu({ collapsed = false }: { collapsed?: boolean }) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {collapsed ? (
-            <Button size="icon" className="mx-auto rounded-full" aria-label="New" title="New">
+            <Button size="icon" className="size-10 rounded-xl" aria-label="New" title="New">
               <Plus aria-hidden="true" />
             </Button>
           ) : (
-            <Button className={cn('w-full justify-start')}>
+            <Button className={cn('h-9 w-full justify-start gap-2 rounded-lg px-3 font-semibold')}>
               <Plus aria-hidden="true" />
               New
             </Button>

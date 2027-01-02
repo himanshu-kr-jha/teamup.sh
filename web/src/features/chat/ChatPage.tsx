@@ -44,6 +44,7 @@ import { ChannelSettingsDialog } from './ChannelSettingsDialog';
 import { NewDirectMessageDialog } from './NewDirectMessageDialog';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useUIStore } from '@/shared/store';
+import { FocusViewButtons } from '@/features/layout/FrameKeys';
 import { CreateChannelDialog } from './CreateChannelDialog';
 import { usePresence } from '@/features/presence/usePresence';
 import { PresenceDot, presenceLabel } from '@/features/presence/PresenceDot';
@@ -100,6 +101,8 @@ export function ChatPage() {
   const { on, state: wsState } = useWebSocket();
   const queryClient = useQueryClient();
   const { activeChannelId, setActiveChannelId } = useUIStore();
+  // Focus view hides the conversations too, until its header button brings them back.
+  const listHidden = useUIStore((s) => s.focusView && !s.focusListShown);
   const params = useParams<{ channelId?: string }>();
   // A message found by search, or linked to: /chat/:channelId?message=<id>.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1413,7 +1416,8 @@ export function ChatPage() {
             // is closed. showSidebar is the phone's choice; a laptop always starts
             // with it true, so the thread decides there.
             showSidebar ? 'block' : 'hidden',
-            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
+            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block',
+            listHidden && 'lg:hidden 2xl:hidden'
           )}
         >
           <ConversationList
@@ -1458,6 +1462,7 @@ export function ChatPage() {
             <IconButton label="Back to conversations" className="lg:hidden" onClick={() => setShowSidebar(true)}>
               <ChevronLeft />
             </IconButton>
+            <FocusViewButtons />
             {(activeChannel?.type === 'dm' || isOwnChat) && (
               <span className="relative hidden shrink-0 sm:flex">
                 <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="size-8" />

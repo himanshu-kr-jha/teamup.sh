@@ -107,9 +107,12 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                     <Inbox aria-hidden="true" />
                     Leave requests
                     {waiting > 0 && (
-                      <span className="ml-auto rounded-full bg-primary px-1.5 text-caption font-semibold leading-5 text-primary-foreground tabular-nums" aria-label={`${waiting} waiting`}>
-                        {waiting}
-                      </span>
+                      <>
+                        <span className="ml-auto rounded-full bg-primary px-1.5 text-caption font-semibold leading-5 text-primary-foreground tabular-nums" aria-hidden="true">
+                          {waiting}
+                        </span>
+                        <span className="sr-only">, {waiting} waiting</span>
+                      </>
                     )}
                   </Link>
                 </Button>

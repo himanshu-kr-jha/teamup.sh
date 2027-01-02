@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { PanelLeftOpen } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { MessageSquare, PanelLeftOpen } from 'lucide-react';
+import { Button, IconButton } from '@teamup/ui/button';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint, shortcutText } from '@/shared/shortcuts/catalogue';
 import { useUIStore } from '@/shared/store';
-import { navBadge } from './navBadge';
+import { alertText, navBadge } from './navBadge';
+import { badgeText } from '@/features/chat/useUnreadChats';
 import { useFrameCounts } from './useFrameCounts';
 import { useIsWide } from './useIsWide';
 import { cn } from '@/shared/utils/cn';
@@ -91,10 +92,60 @@ function FocusNote() {
     >
       {shown && (
         <span>
-          Focus view <span className="opacity-70">· {shortcutText('view.focus')} to leave</span>
+          Focus view · <b className="font-semibold">{shortcutText('palette')}</b> to jump to another conversation
         </span>
       )}
       {back}
     </div>
+  );
+}
+
+/**
+ * At the start of a page's header in focus view, as drawn: the sidebar back,
+ * with Activity's red number, and the page's own list (Chat's conversations)
+ * back for now, with how many are unread. Nothing outside focus view.
+ */
+export function FocusViewButtons() {
+  const focusView = useUIStore((s) => s.focusView);
+  const setFocusView = useUIStore((s) => s.setFocusView);
+  const listShown = useUIStore((s) => s.focusListShown);
+  const setListShown = useUIStore((s) => s.setFocusListShown);
+  const wide = useIsWide();
+  const counts = useFrameCounts();
+  if (!focusView || !wide) return null;
+  const activity = navBadge('/activity', counts);
+  const chats = navBadge('/chat', counts);
+  const count = 'absolute right-[3px] top-[3px] flex h-[0.9375rem] min-w-[0.9375rem] items-center justify-center rounded-full px-[3px] text-tiny font-bold leading-none tabular-nums';
+  return (
+    <span className="hidden shrink-0 items-center lg:flex">
+      <IconButton
+        label={`Show sidebar${activity ? `, ${activity.spoken}` : ''}`}
+        {...shortcutHint('view.focus', 'Show sidebar')}
+        className="relative text-foreground/80"
+        onClick={() => setFocusView(false)}
+      >
+        <PanelLeftOpen aria-hidden="true" />
+        {activity && (
+          <span className={cn(count, 'bg-destructive text-destructive-foreground')} aria-hidden="true">
+            {alertText(activity.count)}
+          </span>
+        )}
+      </IconButton>
+      <IconButton
+        label={`Show conversations${chats ? `, ${chats.spoken}` : ''}`}
+        title="Show conversations"
+        aria-pressed={listShown}
+        className={cn('relative text-foreground/80', listShown && 'bg-accent')}
+        onClick={() => setListShown(!listShown)}
+      >
+        <MessageSquare aria-hidden="true" />
+        {chats && (
+          <span className={cn(count, 'bg-muted-foreground text-background')} aria-hidden="true">
+            {badgeText(chats.count)}
+          </span>
+        )}
+      </IconButton>
+      <span className="mx-1.5 h-5 w-px bg-border" aria-hidden="true" />
+    </span>
   );
 }

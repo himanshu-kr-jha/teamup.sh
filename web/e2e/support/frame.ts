@@ -53,5 +53,12 @@ export async function signOut(page: Page) {
 
 /** Opens the dialog for your availability, from the account menu or More. */
 export async function openAvailability(page: Page) {
-  await (await accountEntry(page, 'Set your availability')).click();
+  await (await accountEntry(page, /^Set (your )?availability/)).click();
+}
+
+/** Opens the account menu at its theme choices, a step further in under Theme. */
+export async function openThemeChoices(page: Page) {
+  await openAccount(page);
+  await page.getByRole('menuitem', { name: /^Theme/ }).click();
+  await expect(page.getByRole('menuitemradio').first()).toBeVisible();
 }
