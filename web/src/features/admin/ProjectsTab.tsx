@@ -127,7 +127,7 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                     <IconButton size="sm" label={`Access to ${p.name}`} onClick={() => setManagingAccess(p)}>
                       <KeyRound aria-hidden="true" />
                     </IconButton>
-                    <IconButton size="sm" label="Repositories" title={`Repositories of ${p.name}`} onClick={() => setChoosing(p)}>
+                    <IconButton size="sm" label={`Repositories of ${p.name}`} onClick={() => setChoosing(p)}>
                       <FolderGit2 aria-hidden="true" />
                     </IconButton>
                     <IconButton size="sm" label={`Rename ${p.name}`} onClick={() => setEditing(p)}>

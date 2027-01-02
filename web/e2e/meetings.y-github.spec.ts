@@ -66,7 +66,7 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(dialog).toBeHidden();
     const card = page.locator('li', { has: page.getByRole('heading', { name: new RegExp(`Photon ${key}`) }) });
-    await card.getByRole('button', { name: 'Repositories' }).click();
+    await card.getByRole('button', { name: /^Repositories of / }).click();
     await page.getByRole('dialog').getByRole('checkbox', { name: /photon-web/ }).check();
     await page.getByRole('dialog').getByRole('checkbox', { name: /photon-api/ }).check();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();

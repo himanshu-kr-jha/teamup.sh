@@ -37,7 +37,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(dialog).toBeHidden();
     const card = page.locator('li', { has: page.getByRole('heading', { name: new RegExp(`Cortex ${key}`) }) });
-    await card.getByRole('button', { name: 'Repositories' }).click();
+    await card.getByRole('button', { name: /^Repositories of / }).click();
     await page.getByRole('dialog').getByRole('checkbox', { name: /cognecto\/cortex/ }).check();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(card.getByRole('link', { name: 'cognecto/cortex' })).toBeVisible();
