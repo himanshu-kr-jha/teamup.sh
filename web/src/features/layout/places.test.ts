@@ -31,6 +31,7 @@ describe('which place is current', () => {
     ['/mail/inbox/INBOX', 'mail'],
     // Calls, the calendar and meeting notes are all Meetings now.
     ['/meetings', 'meetings'],
+    ['/meetings/standups', 'meetings'],
     ['/meetings/calls', 'meetings'],
     ['/meetings/notes', 'meetings'],
     ['/calendar', 'meetings'],

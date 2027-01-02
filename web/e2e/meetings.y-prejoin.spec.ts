@@ -240,12 +240,12 @@ test.describe('the screen before a call', () => {
     try {
       const alice = await as('alice');
       const page = alice.page;
-      await page.goto('/calls');
+      await page.goto('/meetings/standups');
       await page.getByRole('button', { name: `Join ${name}` }).click();
       await expect(prejoinScreen(page)).toBeVisible({ timeout: 20_000 });
       await expect(page.getByRole('heading', { name })).toBeVisible();
       await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await expect(page).toHaveURL(/\/calls$/);
+      await expect(page).toHaveURL(/\/meetings\/standups$/);
       expect(opened(), 'looking is not starting it').toBe('0');
 
       await page.getByRole('button', { name: `Join ${name}` }).click();

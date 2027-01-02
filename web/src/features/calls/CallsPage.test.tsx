@@ -23,7 +23,6 @@ vi.mock('@/features/auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: '
 vi.mock('@/shared/permissions', () => ({ readsNotes: () => state.readsNotes }));
 vi.mock('@/features/websocket/WSProvider', () => ({ useWebSocket: () => ({ on: () => () => {} }) }));
 vi.mock('@/shared/hooks/useMediaQuery', () => ({ useMediaQuery: () => state.wide }));
-vi.mock('./standing/StandingMeetings', () => ({ StandingMeetings: () => null }));
 vi.mock('@/features/meetings/CallNow', () => ({ CallNow: () => null }));
 vi.mock('@/features/meetings/ScheduleButton', () => ({ ScheduleButton: () => null }));
 vi.mock('@/shared/components/UserAvatar', () => ({ PersonAvatar: ({ name }: { name: string }) => <span>{name}</span> }));
@@ -115,12 +114,12 @@ describe('the list of calls', () => {
     expect(rows()[0].textContent).toMatch(/\d:\d\d – \d{1,2}:\d\d [AP]M/);
   });
 
-  it('draws nothing where there are no standing meetings', async () => {
+  it('has no stand-ups above the calls: they have a tab of their own', async () => {
     state.calls = [ended('c1', 'Release check')];
     await render();
-    const strip = host!.querySelector('section[aria-label="Calls"] .overflow-y-auto > div');
-    expect(strip?.className).toContain('empty:hidden');
-    expect(strip?.childElementCount).toBe(0);
+    expect(host!.querySelector('[data-testid="standing-card"]')).toBeNull();
+    expect(host!.textContent).not.toContain('Standing meetings');
+    expect(host!.querySelector('section[aria-label="Calls"] .overflow-y-auto .empty\\:hidden')).toBeNull();
   });
 
   it('says a call nobody answered is missed, in red on its time line', async () => {

@@ -36,11 +36,22 @@ export interface StandingMeeting {
   attendAfterMinutes?: number;
   /** Whether notes are taken in each day's call; left out, the organization's default. */
   takeNotes?: boolean;
+  /**
+   * Whether anybody is marked present or absent. Off, the room, its ring and its
+   * notes are the same, and the join window and the camera rule do nothing.
+   */
+  takeAttendance?: boolean;
+}
+
+/** A stand-up from before the switch, or one that says nothing of it, takes attendance. */
+export function takesAttendance(meeting: Pick<StandingMeeting, 'takeAttendance'>): boolean {
+  return meeting.takeAttendance !== false;
 }
 
 export type StandingForm = Pick<StandingMeeting, 'name' | 'timeOfDay' | 'timeZone' | 'weekdays' | 'durationMinutes'> & {
   cameraRequired?: boolean;
   takeNotes?: boolean;
+  takeAttendance?: boolean;
   attendBeforeMinutes?: number;
   attendAfterMinutes?: number;
 };

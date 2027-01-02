@@ -1,6 +1,7 @@
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { CalendarPage } from '@/features/calendar/CalendarPage';
 import { CallsPage } from '@/features/calls/CallsPage';
+import { StandupsPage } from '@/features/calls/standing/StandingMeetings';
 import { MeetingNotesPage } from '@/features/calls/MeetingNotesPage';
 import { MeetingsPage } from './MeetingsPage';
 import { TodayPage } from './TodayPage';
@@ -23,6 +24,7 @@ export const meetingsRoutes: RouteObject[] = [
     children: [
       { index: true, element: <CalendarPage /> },
       { path: 'today', element: <TodayPage /> },
+      { path: 'standups', element: <StandupsPage /> },
       { path: 'calls', element: <CallsPage /> },
       { path: 'notes', element: <MeetingNotesPage /> },
     ],

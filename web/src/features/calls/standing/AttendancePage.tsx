@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, Download, RotateCcwClock, Video } from 'lucide-react';
 import { Badge } from '@teamup/ui/badge';
+import { Banner } from '@teamup/ui/banner';
 import { Button } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
@@ -35,6 +36,7 @@ import {
   type AttendanceDay,
   type AttendancePerson,
   type AttendanceStatus,
+  takesAttendance,
 } from './standing';
 
 const ALL_TEAMS = 'all';
@@ -112,7 +114,7 @@ export function AttendancePage() {
       <div className="mx-auto max-w-4xl space-y-4 p-3 md:p-6">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-            <Link to="/meetings/calls">
+            <Link to="/meetings/standups">
               <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
               Meetings
             </Link>
@@ -130,6 +132,12 @@ export function AttendancePage() {
             )}
           </p>
         </div>
+
+        {meeting && !takesAttendance(meeting) && (
+          <Banner tone="neutral" title="This stand-up does not take attendance now">
+            Days from when it did are kept and shown here. Turn Take attendance back on in the stand-up to count from today.
+          </Banner>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div className="grid grid-cols-2 gap-2">

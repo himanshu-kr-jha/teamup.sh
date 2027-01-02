@@ -636,14 +636,14 @@ test.describe('the new call features together', () => {
       const meeting = made.standingMeeting;
       try {
         const alice = await as('alice');
-        await alice.page.goto('/calls');
+        await alice.page.goto('/meetings/standups');
         await alice.page.getByRole('button', { name: `Join ${meeting.name}` }).click();
         await expect(prejoinScreen(alice.page)).toBeVisible({ timeout: 20_000 });
         await expect(alice.page.getByRole('heading', { name: meeting.name })).toBeVisible();
         await lobbyJoin(alice.page).click();
         await expect(leaveButton(alice.page)).toBeVisible({ timeout: 30_000 });
         const ann = await as('ann');
-        await ann.page.goto('/calls');
+        await ann.page.goto('/meetings/standups');
         await ann.page.getByRole('button', { name: `Join ${meeting.name}` }).click();
         await lobbyJoin(ann.page).click();
         await expect(leaveButton(ann.page)).toBeVisible({ timeout: 30_000 });

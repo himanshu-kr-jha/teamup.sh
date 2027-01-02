@@ -26,6 +26,7 @@ vi.mock('@/features/calendar/CalendarPage', async () => {
   };
 });
 vi.mock('@/features/calls/CallsPage', () => ({ CallsPage: () => <div data-testid="tab-body">past calls</div> }));
+vi.mock('@/features/calls/standing/StandingMeetings', () => ({ StandupsPage: () => <div data-testid="tab-body">stand-ups</div> }));
 vi.mock('@/features/calls/MeetingNotesPage', () => ({ MeetingNotesPage: () => <div data-testid="tab-body">notes</div> }));
 
 import { meetingsRoutes } from './routes';
@@ -61,11 +62,18 @@ afterEach(() => {
 });
 
 describe('the Meetings page', () => {
-  it('is headed Meetings, with Calendar, Past calls and Notes in that order', async () => {
+  it('is headed Meetings, with Calendar, Stand-ups, Past calls and Notes in that order', async () => {
     await render('/meetings');
     expect(host!.querySelector('h1')!.textContent).toBe('Meetings');
-    expect(tabs().map((a) => a.textContent!.trim())).toEqual(['Calendar', 'Past calls', 'Notes']);
-    expect(tabs().map((a) => a.getAttribute('href'))).toEqual(['/meetings', '/meetings/calls', '/meetings/notes']);
+    expect(tabs().map((a) => a.textContent!.trim())).toEqual(['Calendar', 'Stand-ups', 'Past calls', 'Notes']);
+    expect(tabs().map((a) => a.getAttribute('href'))).toEqual(['/meetings', '/meetings/standups', '/meetings/calls', '/meetings/notes']);
+  });
+
+  it('shows the stand-ups at /meetings/standups', async () => {
+    await render('/meetings/standups');
+    expect(body()).toBe('stand-ups');
+    expect(tab('Stand-ups').getAttribute('aria-current')).toBe('page');
+    expect(tab('Calendar').getAttribute('aria-current')).toBeNull();
   });
 
   it('opens on the calendar, marked as the current tab', async () => {
@@ -96,7 +104,7 @@ describe('the Meetings page', () => {
   it('has no Notes tab for somebody not given meeting notes', async () => {
     state.readsNotes = false;
     await render('/meetings');
-    expect(tabs().map((a) => a.textContent!.trim())).toEqual(['Calendar', 'Past calls']);
+    expect(tabs().map((a) => a.textContent!.trim())).toEqual(['Calendar', 'Stand-ups', 'Past calls']);
   });
 
   it('puts what a tab offers in the page header', async () => {
