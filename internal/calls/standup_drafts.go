@@ -250,7 +250,7 @@ func (s *Service) StandupDayFor(ctx context.Context, orgID, meetingID uuid.UUID,
 		return nil, err
 	}
 	out := &StandupDay{MeetingID: m.ID, Name: m.Name, Date: dateText, StartsAt: start, DraftsOn: m.DraftsOn,
-		CanPost:     in && m.DraftsOn && dateText == current.Format("2006-01-02"),
+		CanPost:     in && m.DraftsOn && m.ArchivedAt == nil && dateText == current.Format("2006-01-02"),
 		AIAvailable: s.standupModel != nil && s.standupModel.ModelAvailable(ctx, orgID)}
 	if in && m.DraftsOn {
 		if out.Mine, err = s.standupUpdate(ctx, m.ID, dateText, a.ID); err != nil {
@@ -389,23 +389,24 @@ func (s *Service) WriteMyStandupDraft(ctx context.Context, orgID, meetingID uuid
 	`, orgID, m.ID, date, a.ID, since); err != nil {
 		return nil, fmt.Errorf("start the draft: %w", err)
 	}
-	if err := s.writeStandupDraft(ctx, orgID, m, a.ID, date, since); err != nil {
+	if _, err := s.writeStandupDraft(ctx, orgID, m, a.ID, date, since, true); err != nil {
 		return nil, err
 	}
 	return s.standupUpdate(ctx, m.ID, date, a.ID)
 }
 
 // writeStandupDraft writes a draft claimed as drafting: from the model when
-// there is one, else, or when it fails, as the plain list.
-func (s *Service) writeStandupDraft(ctx context.Context, orgID uuid.UUID, m *StandingMeeting, userID uuid.UUID, date string, since time.Time) error {
+// there is one and askModel is set, else, or when it fails, as the plain list.
+// It says whether the model failed to answer, so a sweep stops asking it.
+func (s *Service) writeStandupDraft(ctx context.Context, orgID uuid.UUID, m *StandingMeeting, userID uuid.UUID, date string, since time.Time, askModel bool) (modelFailed bool, err error) {
 	until := s.clock()
 	facts, err := s.standupFacts(ctx, orgID, m, userID, since, until)
 	if err != nil {
-		return err
+		return false, err
 	}
 	draft := facts.plainDraft()
 	writtenBy := "list"
-	if s.standupModel != nil && len(facts.all()) > 0 {
+	if askModel && s.standupModel != nil && len(facts.all()) > 0 {
 		askCtx, cancel := context.WithTimeout(ctx, standupModelTimeout)
 		answer, err := s.standupModel.AskModel(askCtx, orgID, standupSystemPrompt, facts.prompt(m.Name, since, until))
 		cancel()
@@ -415,6 +416,7 @@ func (s *Service) writeStandupDraft(ctx context.Context, orgID uuid.UUID, m *Sta
 			}
 		}
 		if err != nil && ctx.Err() == nil {
+			modelFailed = true
 			s.logger.Debug().Err(err).Msg("stand-up draft written as a plain list: the model did not answer")
 		}
 	}
@@ -425,9 +427,9 @@ func (s *Service) writeStandupDraft(ctx context.Context, orgID uuid.UUID, m *Sta
 		    drafted_at = $9, updated_at = NOW()
 		WHERE standing_meeting_id = $1 AND occurrence_date = $2::date AND user_id = $3 AND state = 'drafting'
 	`, m.ID, date, userID, clip(draft.Yesterday), clip(draft.Today), clip(draft.Blocked), sources, writtenBy, until); err != nil {
-		return fmt.Errorf("save the draft: %w", err)
+		return modelFailed, fmt.Errorf("save the draft: %w", err)
 	}
-	return nil
+	return modelFailed, nil
 }
 
 func clip(s string) string {
@@ -693,6 +695,10 @@ func (s *Service) draftStandup(ctx context.Context, orgID uuid.UUID, m *Standing
 		done[id] = true
 	}
 	written := 0
+	// Once the model fails for somebody, everybody after them in this sweep
+	// gets the plain list at once: a model that is down or slow must not hold
+	// every other stand-up's drafts back past their calls.
+	askModel := true
 	for _, p := range people {
 		if ctx.Err() != nil {
 			return written, ctx.Err()
@@ -714,8 +720,12 @@ func (s *Service) draftStandup(ctx context.Context, orgID uuid.UUID, m *Standing
 		if !claimed {
 			continue
 		}
-		if err := s.writeStandupDraft(ctx, orgID, m, p.UserID, date, since); err != nil {
+		failed, err := s.writeStandupDraft(ctx, orgID, m, p.UserID, date, since, askModel)
+		if err != nil {
 			return written, err
+		}
+		if failed {
+			askModel = false
 		}
 		written++
 		s.tellDraftReady(ctx, orgID, m, date, p.UserID)
@@ -758,8 +768,9 @@ func (s *Service) tellDraftReady(ctx context.Context, orgID uuid.UUID, m *Standi
 		return
 	}
 	body := fmt.Sprintf("%s starts at %s. Check it, then post it or skip.", m.Name, m.TimeOfDay)
+	// url is where a tap on the push opens (web/public/push-sw.js).
 	if err := s.notifier.Notify(ctx, orgID, userID, NotifyStandupDraft, "Your stand-up update is ready", body,
-		map[string]any{"standingMeetingId": m.ID.String(), "date": date}); err != nil {
+		map[string]any{"standingMeetingId": m.ID.String(), "date": date, "url": "/meetings/standups/" + m.ID.String()}); err != nil {
 		s.logger.Warn().Err(err).Msg("could not tell somebody their stand-up draft is ready")
 	}
 }

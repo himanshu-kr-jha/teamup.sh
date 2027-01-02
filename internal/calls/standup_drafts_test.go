@@ -447,3 +447,57 @@ func TestADraftAServerClaimedAndNeverWroteIsTakenOver(t *testing.T) {
 		t.Errorf("a stale claim is taken over and the draft written, got %s", got)
 	}
 }
+
+// The push that says a draft is ready opens the stand-up's page when tapped:
+// the service worker goes where the notification's url says.
+func TestTheDraftReadyNotificationOpensTheStandUpsPage(t *testing.T) {
+	e := newLK(t)
+	ctx := context.Background()
+	s := e.standupScene(t)
+	if _, err := e.svc.SweepStandupDrafts(ctx, s.now); err != nil {
+		t.Fatal(err)
+	}
+	var url string
+	if err := e.pool.QueryRow(ctx, `SELECT COALESCE(data->>'url', '') FROM notifications WHERE user_id = $1 AND type = 'standup.draft'`, s.ann).Scan(&url); err != nil {
+		t.Fatal(err)
+	}
+	if want := "/meetings/standups/" + s.meeting.ID; url != want {
+		t.Errorf("the notification opens %q, got %q", want, url)
+	}
+}
+
+// When the model fails for one person, the rest of that stand-up's drafts in
+// the same sweep are plain lists at once, so one slow or broken model cannot
+// hold every other stand-up's drafts back past their calls.
+func TestAFailingModelIsAskedOnceASweepForAStandUp(t *testing.T) {
+	e := newLK(t)
+	ctx := context.Background()
+	s := e.standupScene(t)
+	for i, who := range []uuid.UUID{s.ann, s.bob} {
+		task := e.seedTask(t, "PHO-"+string(rune('1'+i)), "Work", "in_progress", &who)
+		e.exec(t, `INSERT INTO task_activities (task_id, user_id, field, old_value, new_value, created_at) VALUES ($1, $2, 'status', 'todo', 'in_progress', $3)`, task, who, s.now.Add(-6*time.Hour))
+	}
+	model := &fakeModel{err: context.DeadlineExceeded}
+	e.svc.SetStandupModel(model)
+	n, err := e.svc.SweepStandupDrafts(ctx, s.now)
+	if err != nil || n < 2 {
+		t.Fatalf("everybody still gets a draft, got %d (%v)", n, err)
+	}
+	model.mu.Lock()
+	asked := len(model.prompts)
+	model.mu.Unlock()
+	if asked != 1 {
+		t.Errorf("the failing model is asked once, got %d", asked)
+	}
+}
+
+// An archived stand-up can still be read, but nobody writes to it.
+func TestAnArchivedStandUpTakesNoUpdates(t *testing.T) {
+	e := newLK(t)
+	s := e.standupScene(t)
+	e.exec(t, `UPDATE standing_meetings SET archived_at = NOW() WHERE id = $1`, s.meeting.ID)
+	code, day := e.standupDay(t, s.ann, "member", s.meeting.ID, "")
+	if code == http.StatusOK && day.CanPost {
+		t.Errorf("an archived stand-up does not offer to post, got %+v", day)
+	}
+}
