@@ -1186,7 +1186,8 @@ test.describe('10. defects found by this suite, kept fixed', () => {
     // Where it stops, not where it is part way up from below.
     await settled(olivia.page);
     const box = (await toast.boundingBox())!;
-    const nav = (await olivia.page.getByRole('navigation').last().boundingBox())!;
+    // The call is open in a sheet, which hides the page from the accessibility tree, so the bar is found by its label.
+    const nav = (await olivia.page.locator('nav[aria-label="Sections"]').boundingBox())!;
     expect(box.y + box.height, 'clear of the bottom navigation').toBeLessThanOrEqual(nav.y);
     await api.dispose();
   });

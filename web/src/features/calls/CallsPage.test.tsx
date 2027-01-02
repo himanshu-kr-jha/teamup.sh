@@ -116,6 +116,8 @@ describe('the list of calls', () => {
     expect(rows().filter((r) => !r.dataset.live)).toHaveLength(1);
     expect(live.textContent).toContain('Platform sync');
     expect(live.textContent).toContain('is on now');
+    // Who started it reads as on any other row.
+    expect(live.textContent).toContain('Started by Pat');
     await act(async () => button('Join', live)!.click());
     expect(router.state.location.pathname).toBe('/calls/c3');
   });

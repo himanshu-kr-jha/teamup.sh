@@ -351,7 +351,11 @@ function People({ call, max = 4 }: { call: Call; max?: number }) {
 }
 
 function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string) => void; onOpen: () => void }) {
+  const { mine } = useCallState(call);
   const others = (call.participants ?? []).map((p) => p.userName);
+  const who = others.length === 0 ? '' : others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
+  const starter = call.createdByName ? `${call.scheduledStart ? 'Organized by' : 'Started by'} ${mine ? 'you' : call.createdByName}` : '';
+  const line = [starter, who && `with ${who}`].filter(Boolean).join(' · ');
   return (
     // A row of the list like any other (its status says active), drawn as a banner.
     <li data-testid="call-row" data-live="true" className="flex items-center gap-3 rounded-lg bg-success-subtle p-3 text-success-subtle-foreground">
@@ -363,11 +367,7 @@ function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string)
         <span className="sr-only">
           <StatusBadge call={call} />
         </span>
-        {others.length > 0 && (
-          <span className="block max-w-full truncate text-caption opacity-90">
-            {others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`}
-          </span>
-        )}
+        {line && <span className="block max-w-full truncate text-caption opacity-90">{line}</span>}
       </Button>
       <Button size="sm" className="shrink-0 bg-success text-success-foreground hover:bg-success/90" onClick={() => onJoin(call.id)}>
         <Video aria-hidden="true" />
