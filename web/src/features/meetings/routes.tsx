@@ -2,6 +2,7 @@ import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { CalendarPage } from '@/features/calendar/CalendarPage';
 import { CallsPage } from '@/features/calls/CallsPage';
 import { StandupsPage } from '@/features/calls/standing/StandingMeetings';
+import { StandupDayPage } from '@/features/calls/standing/StandupDayPage';
 import { MeetingNotesPage } from '@/features/calls/MeetingNotesPage';
 import { MeetingsPage } from './MeetingsPage';
 import { TodayPage } from './TodayPage';
@@ -25,6 +26,8 @@ export const meetingsRoutes: RouteObject[] = [
       { index: true, element: <CalendarPage /> },
       { path: 'today', element: <TodayPage /> },
       { path: 'standups', element: <StandupsPage /> },
+      // One stand-up's day: your drafted update and the team's (Idea 14).
+      { path: 'standups/:id', element: <StandupDayPage /> },
       { path: 'calls', element: <CallsPage /> },
       { path: 'notes', element: <MeetingNotesPage /> },
     ],

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useIsSpeaking, useLocalParticipant, useParticipants } from '@livekit/components-react';
 import type { Participant } from 'livekit-client';
 import { Globe, Info, LinkHorizontal, MessageSquare, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
@@ -12,6 +12,7 @@ import { useHands } from './Hands';
 import { isNotetaker } from './notetaker';
 import { countPeople, personOf } from './devices';
 import { removePrompt, type KnockPrompt } from './knock';
+import { StandupUpdateCard } from './standing/StandupUpdateCard';
 
 /**
  * The People panel of a call (the Call board): who is waiting at the door, with
@@ -277,7 +278,11 @@ export function PeoplePanel({ chatUnread, onChat }: { chatUnread: number; onChat
         <h3 className="text-caption font-semibold text-muted-foreground">In the call</h3>
         <ul className="flex flex-col gap-3" data-testid="people-in-call">
           {participants.map((p) => (
-            <PersonRow key={p.identity} participant={p} hostId={panel.hostId} />
+            <Fragment key={p.identity}>
+              <PersonRow participant={p} hostId={panel.hostId} />
+              {/* What they posted for today's stand-up, if this call is one (Idea 14). */}
+              <StandupUpdateCard callId={panel.callId} userId={personOf(p.identity)} />
+            </Fragment>
           ))}
         </ul>
       </div>

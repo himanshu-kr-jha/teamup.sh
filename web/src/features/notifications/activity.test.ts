@@ -78,6 +78,8 @@ describe('where an item opens', () => {
     ['meeting.invited', {}, { path: '/meetings' }],
     ['call.knock', { callId: 'k1' }, { path: '/calls/k1' }],
     ['minutes.ready', { callId: 'k1' }, { path: '/calls/k1/minutes' }],
+    // A stand-up draft is ready: the stand-up's page, to check and post it.
+    ['standup.draft', { standingMeetingId: 's1', date: '2027-01-04' }, { path: '/meetings/standups/s1' }],
     ['recording.ready', { callId: 'k1' }, { path: '/meetings/calls?log=k1' }],
     ['feed.alert', { channelId: 'c1', messageId: 'm1', threadId: 'th' }, { path: '/chat/c1?message=m1' }],
     ['code.review', { url: 'https://github.com/x/y/pull/1' }, { url: 'https://github.com/x/y/pull/1' }],
@@ -99,6 +101,7 @@ describe('the small line under an item', () => {
     ['call.knock', 'Calls'],
     ['drive.shared', 'Drive'],
     ['code.review', 'Code'],
+    ['standup.draft', 'Stand-ups'],
     ['something.new', null],
   ])('names where %s came from: %s', (type, place) => {
     expect(placeOf(type)).toBe(place);

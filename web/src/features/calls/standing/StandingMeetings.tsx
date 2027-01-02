@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, CalendarClock, Camera, ClipboardList, LoaderCircle, Pencil, Plus, UsersRound, Video } from 'lucide-react';
+import { Archive, CalendarClock, Camera, ClipboardList, LoaderCircle, MessagesSquare, Pencil, Plus, UsersRound, Video } from 'lucide-react';
 import { Badge } from '@teamup/ui/badge';
 import { Button } from '@teamup/ui/button';
 import { Card, CardContent } from '@teamup/ui/card';
@@ -15,7 +15,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import { FieldWorkBar } from './FieldWork';
 import { StandingMeetingDialog } from './StandingMeetingDialog';
-import { describeAudience, describeSchedule, takesAttendance, type StandingMeeting } from './standing';
+import { describeAudience, describeSchedule, takesAttendance, writesDrafts, type StandingMeeting } from './standing';
 
 /**
  * Goes to the screen before today's room of a standing meeting
@@ -178,6 +178,15 @@ export function StandupsPage() {
                               <Archive className="h-4 w-4" />
                             </Button>
                           </>
+                        )}
+                        {/* Each day's drafted updates, yours and the team's (Idea 14). */}
+                        {writesDrafts(meeting) && (meeting.inAudience !== false || meeting.canManage) && (
+                          <Button variant="outline" size="sm" asChild>
+                            <Link to={`/meetings/standups/${meeting.id}`} aria-label={`Updates for ${meeting.name}`}>
+                              <MessagesSquare className="mr-1 h-4 w-4" aria-hidden="true" />
+                              Updates
+                            </Link>
+                          </Button>
                         )}
                         {seesAttendance && attendance && (
                           <Button variant="outline" size="sm" asChild>
