@@ -6,7 +6,7 @@ const threads = vi.fn();
 vi.mock('@/shared/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api/client')>()),
   channelsApi: {
-    threads: (id: string, before?: string) => threads(id, before),
+    threads: (id: string, before?: { at: string; id: string }) => threads(id, before),
   },
 }));
 
@@ -101,7 +101,8 @@ describe('the threads panel', () => {
     const { host } = await panel();
     await click(byText('button', 'Show older threads', host));
     await settle();
-    expect(threads).toHaveBeenLastCalledWith('c1', full[29].lastReplyAt);
+    // Where the page ended, with the root's id to break a tie at that time.
+    expect(threads).toHaveBeenLastCalledWith('c1', { at: full[29].lastReplyAt, id: full[29].root.id });
     expect(host.querySelectorAll('[data-thread]').length).toBe(31);
   });
 });

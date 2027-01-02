@@ -33,11 +33,12 @@ export function ThreadsPanel({
 }) {
   const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['threads', channelId],
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: undefined as { at: string; id: string } | undefined,
     queryFn: ({ pageParam }) => channelsApi.threads(channelId, pageParam),
     getNextPageParam: (last) => {
       const page = last?.data?.threads ?? [];
-      return page.length >= PAGE ? page[page.length - 1].lastReplyAt : undefined;
+      const end = page[page.length - 1];
+      return page.length >= PAGE && end ? { at: end.lastReplyAt, id: end.root.id } : undefined;
     },
   });
   const threads: ThreadSummary[] = data?.pages.flatMap((p) => p?.data?.threads ?? []) ?? [];

@@ -125,4 +125,59 @@ test.describe('threads and mentions', () => {
 
     await Promise.all([patApi.dispose(), miaApi.dispose(), aliceApi.dispose()]);
   });
+  test('a mention in a thread stays red after reading the timeline, until the thread is read', async ({ as }) => {
+    const { patApi, miaApi, aliceApi, name, id } = await newConversation();
+    const other = await patApi.post<{ id: string }>('/channels', { type: 'group', name: `${name}-other` });
+    const root = await patApi.post<{ id: string }>(`/channels/${id}/messages`, { content: `Deploy plan ${name}` });
+    await aliceApi.post(`/channels/${id}/messages`, { content: '@PatPlatform this needs you', replyTo: root.id });
+    await aliceApi.post(`/channels/${id}/messages`, { content: '@PatPlatform and the timeline too' });
+
+    const { page } = await as('pat');
+    await page.goto(`/chat/${other.id}`);
+    const row = page.locator(`[data-conversation="${id}"]`);
+    await expect(row.locator('[data-mention-count]')).toHaveText('2');
+
+    // Reading the timeline reads one of them; the thread's stays.
+    await row.click();
+    await expect(page.getByRole('main').getByText('and the timeline too')).toBeVisible();
+    await page.locator(`[data-conversation="${other.id}"]`).click();
+    await expect(row.locator('[data-mention-count]')).toHaveText('1');
+    await page.reload();
+    await expect(page.locator(`[data-conversation="${id}"] [data-mention-count]`)).toHaveText('1');
+
+    // Reading the thread clears it.
+    await page.locator(`[data-conversation="${id}"]`).click();
+    await page.getByRole('main').getByRole('button', { name: /1 reply/ }).click();
+    await expect(page.getByRole('complementary', { name: 'Thread', exact: true })).toContainText('this needs you');
+    await expect
+      .poll(async () => (await patApi.get<{ channels: Array<{ id: string; mentionCount: number }> }>('/channels')).channels.find((c) => c.id === id)?.mentionCount)
+      .toBe(0);
+    await page.locator(`[data-conversation="${other.id}"]`).click();
+    await expect(page.locator(`[data-conversation="${id}"] [data-mention-count]`)).toHaveCount(0);
+
+    await Promise.all([patApi.dispose(), miaApi.dispose(), aliceApi.dispose()]);
+  });
+
+  for (const [label, opts] of [
+    ['dark-768', { theme: 'dark', width: 768, height: 900 }],
+    ['dark-1280', { theme: 'dark' }],
+    ['dark-phone', { theme: 'dark', phone: 'android' }],
+  ] as const) {
+    test(`the Threads panel in ${label}`, async ({ as }) => {
+      mkdirSync(shots, { recursive: true });
+      const { patApi, miaApi, aliceApi, name, id } = await newConversation();
+      const root = await miaApi.post<{ id: string }>(`/channels/${id}/messages`, { content: `Release 2.14 is on staging ${name}` });
+      await aliceApi.post(`/channels/${id}/messages`, { content: 'Ran the call checks.', replyTo: root.id });
+      await miaApi.post(`/channels/${id}/messages`, { content: '@PatPlatform shipping at 4.', replyTo: root.id });
+
+      const { page } = await as('pat', opts as any);
+      await page.goto(`/chat/${id}`);
+      await page.getByRole('button', { name: 'Threads', exact: true }).click();
+      const panel = page.getByRole('complementary', { name: 'Threads' });
+      await expect(panel.locator(`[data-thread="${root.id}"]`)).toContainText('2 replies');
+      await page.screenshot({ path: `${shots}/threads-list-${label}.png` });
+
+      await Promise.all([patApi.dispose(), miaApi.dispose(), aliceApi.dispose()]);
+    });
+  }
 });

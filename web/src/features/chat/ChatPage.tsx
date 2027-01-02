@@ -82,6 +82,7 @@ import { MessageBubble, CallEvent, DaySeparator, NewMessagesLine, sameDay } from
 import { firstNewMessageId } from './newMessages';
 import { ThreadPanel } from './ThreadPanel';
 import { ThreadsPanel } from './ThreadsPanel';
+import { clearMentionCount } from './mentionCounts';
 import { ConversationList } from './ConversationList';
 
 export { MessageBubble } from './MessageRow';
@@ -1159,14 +1160,15 @@ export function ChatPage() {
     // Nothing to clear changes nothing: writing the list anyway would count as
     // a fresh one, and set off the check that called this again.
     queryClient.setQueryData(['channels'], (old: any) => {
-      if (!old?.data?.some((c: any) => c.id === id && (c.unreadCount || c.mentionCount))) return undefined;
-      // A mention still unread in a thread comes back with the next read of
-      // the list; the red count is for what is waiting on the timeline.
+      if (!old?.data) return undefined;
+      // A mention still unread in a thread stays counted: reading the
+      // timeline does not read the thread.
+      const cleared = clearMentionCount(old.data as any[], id);
+      const unread = cleared.some((c: any) => c.id === id && c.unreadCount);
+      if (!unread && cleared === old.data) return undefined;
       return {
         ...old,
-        data: old.data.map((c: any) =>
-          c.id === id && (c.unreadCount || c.mentionCount) ? { ...c, unreadCount: 0, mentionCount: 0 } : c
-        ),
+        data: unread ? cleared.map((c: any) => (c.id === id && c.unreadCount ? { ...c, unreadCount: 0 } : c)) : cleared,
       };
     });
 
