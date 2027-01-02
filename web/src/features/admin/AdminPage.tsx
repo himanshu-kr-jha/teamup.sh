@@ -30,6 +30,7 @@ import { CallRecordingTab } from './CallRecordingTab';
 import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
+import { HealthTab } from '@/features/health/HealthTab';
 import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
 import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
@@ -170,6 +171,7 @@ export function AdminPage() {
       )}
       {section === 'api-keys' && <ApiKeysAdminTab />}
       {section === 'feeds' && <FeedsAdminTab />}
+      {section === 'health' && <HealthTab />}
       {section === 'system' && <SystemTab />}
     </SettingsShell>
   );

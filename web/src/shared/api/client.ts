@@ -356,6 +356,71 @@ export const systemApi = {
   history: () => api.get<{ points: SystemPoint[]; stepMinutes: number }>('/org/system/history'),
 };
 
+/** The weekly health check (Organization, Health check). */
+export interface HealthPerson {
+  id: string;
+  name: string;
+  email: string;
+  lastSignIn?: string;
+  invitedAt?: string;
+}
+export interface HealthProjectTasks {
+  id: string | null;
+  key: string;
+  name: string;
+  overdue: number;
+  stale: number;
+  link: string;
+}
+export interface HealthStandup {
+  id: string;
+  name: string;
+  present: number;
+  expected: number;
+  rate: number | null;
+  link: string;
+}
+export interface HealthLine {
+  key: string;
+  tone: 'warn' | 'alarm';
+  text: string;
+  link: string;
+  count: number;
+}
+export interface HealthReport {
+  from: string;
+  to: string;
+  people: { notSignedIn: HealthPerson[]; notSignedInCount: number; neverJoined: HealthPerson[]; neverJoinedCount: number };
+  tasks: { overdue: number; stale: number; projects: HealthProjectTasks[] };
+  standups: HealthStandup[];
+  storage: { usedBytes: number; quotaBytes: number | null; growthBytes: number };
+  unscanned: number;
+  mail: { failed: number } | null;
+  emailFailed: number;
+  pushFailed: number;
+  server: { diskTotalBytes: number | null; diskFreeBytes: number | null; databaseBytes: number | null };
+  jobs: { kind: string; label: string; count: number; link: string }[];
+  leave: { id: string; name: string; startsOn: string; askedAt: string }[];
+  leaveCount: number;
+  lines: HealthLine[];
+}
+export interface HealthSettings {
+  emailOn: boolean;
+  /** 0 Sunday to 6 Saturday. */
+  weekday: number;
+  /** HH:MM in timeZone. */
+  time: string;
+  timeZone: string;
+  lastSent: string | null;
+}
+
+export const healthApi = {
+  get: () => api.get<HealthReport>('/org/health'),
+  settings: () => api.get<HealthSettings>('/org/health/settings'),
+  saveSettings: (s: { emailOn: boolean; weekday: number; time: string }) => api.put<HealthSettings>('/org/health/settings', s),
+  sendNow: () => api.post('/org/health/send'),
+};
+
 export const statusApi = {
   get: () => api.get<StatusReport>('/status'),
 };
