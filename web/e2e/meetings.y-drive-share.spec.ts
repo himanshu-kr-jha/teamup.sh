@@ -107,8 +107,9 @@ async function openShare(page: Page, name: string) {
   }
   const dialog = page.getByRole('dialog', { name: `Share ${name}` });
   await expect(dialog).toBeVisible();
-  // Settled, not part way through its opening animation, so its box can be measured.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  // Settled, not part way through its opening animation, so its box can be measured. An animation
+  // cancelled on the way (the loading rows give way to the people) has nothing left to wait for.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))));
   return dialog;
 }
 
