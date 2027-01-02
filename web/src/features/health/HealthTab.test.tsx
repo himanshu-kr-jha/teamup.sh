@@ -73,4 +73,29 @@ describe('HealthTab', () => {
     await click(byText('button', 'Email me now'));
     expect(api.sendNow).toHaveBeenCalledTimes(1);
   });
+
+  it('says when the weekly email settings cannot be read, instead of leaving the card out', async () => {
+    api.get.mockResolvedValue({ data: report });
+    api.settings.mockRejectedValue(new Error('down'));
+    await render(
+      <MemoryRouter>
+        <HealthTab />
+      </MemoryRouter>
+    );
+    await settle();
+    const card = document.querySelector('[data-testid="health-weekly-email"]');
+    expect(card?.textContent).toContain('could not be read');
+  });
+
+  it('says when the health check cannot be read', async () => {
+    api.get.mockRejectedValue(new Error('down'));
+    api.settings.mockResolvedValue({ data: settings });
+    await render(
+      <MemoryRouter>
+        <HealthTab />
+      </MemoryRouter>
+    );
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('health check');
+  });
 });

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { CircleCheck, CircleX, LoaderCircle, Mail, TriangleExclamationPoint } from 'lucide-react';
+import { Banner } from '@teamup/ui/banner';
 import { Button } from '@teamup/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Input } from '@teamup/ui/input';
@@ -279,7 +280,19 @@ export function HealthTab() {
     );
   }
   if (report.error || !report.data) {
-    return <p className="text-sm text-destructive">{apiErrorMessage(report.error, 'Could not read the health check.')}</p>;
+    return (
+      <Banner
+        tone="danger"
+        title="Could not read the health check"
+        action={
+          <Button variant="link" onClick={() => void report.refetch()}>
+            Try again
+          </Button>
+        }
+      >
+        {apiErrorMessage(report.error, 'The server did not answer.')}
+      </Banner>
+    );
   }
   const r = report.data.data;
   const s = settings.data?.data;
@@ -343,7 +356,22 @@ export function HealthTab() {
         <Panel title="Server, files and delivery" testId="health-server">
           <ServerAndFiles report={r} />
         </Panel>
-        {s && <WeeklyEmail settings={s} />}
+        {s ? (
+          <WeeklyEmail settings={s} />
+        ) : settings.isError ? (
+          <Panel title="Weekly email" testId="health-weekly-email">
+            <Banner
+              tone="danger"
+              action={
+                <Button variant="link" onClick={() => void settings.refetch()}>
+                  Try again
+                </Button>
+              }
+            >
+              The weekly email's settings could not be read.
+            </Banner>
+          </Panel>
+        ) : null}
       </div>
 
       <p className="text-xs text-muted-foreground">Counts from the last 7 days. Only administrators see this page and get the email.</p>
