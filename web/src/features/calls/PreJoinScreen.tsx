@@ -76,6 +76,7 @@ export function PreJoinScreen({
   call,
   lobby,
   onJoin,
+  backTo = '/calls',
 }: {
   /** The call, once there is one: a standing meeting's day is opened only by Join. */
   callId?: string;
@@ -84,6 +85,8 @@ export function PreJoinScreen({
   lobby: Exclude<LobbyKind, 'missed'>;
   /** A promise that rejects puts the screen back as it was, to try again. */
   onJoin: (choice: JoinChoice) => void | Promise<void>;
+  /** Where Back goes: the list this call was chosen from. */
+  backTo?: string;
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -311,7 +314,7 @@ export function PreJoinScreen({
               )}
               {lobby === 'early' && !started ? 'Join now' : 'Join'}
             </Button>
-            <Button size="lg" variant="outline" className="px-6" onClick={() => navigate('/calls')}>
+            <Button size="lg" variant="outline" className="px-6" onClick={() => navigate(backTo)}>
               Back
             </Button>
           </div>

@@ -58,7 +58,7 @@ export function FieldWorkPage() {
       <div className="mx-auto max-w-4xl space-y-4 p-3 md:p-6">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-            <Link to="/meetings/calls">
+            <Link to="/meetings/standups">
               <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
               Meetings
             </Link>
@@ -101,7 +101,7 @@ export function FieldWorkPage() {
         ) : !data ? (
           <ErrorState error={error} fallback="Could not load field work." onRetry={() => refetch()} />
         ) : byDate.size === 0 ? (
-          <EmptyState title="No check-ins in these dates" hint="Check in from the field on Calls, when you are working away." />
+          <EmptyState title="No check-ins in these dates" hint="Check in from the field on Stand-ups, under Meetings, when you are working away." />
         ) : (
           [...byDate.entries()].map(([date, list]) => (
             <section key={date} aria-label={`Field work on ${date}`} className="space-y-2">

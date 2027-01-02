@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  CalendarClock,
   CalendarDays,
   SquareCheckBig,
   FolderGit2,
@@ -106,6 +107,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       { key: 'p-calls', group: 'Pages', label: 'Past calls', icon: icon(Video), run: go('/meetings/calls') },
       ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meetings/notes') }] : []),
       { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/meetings') },
+      { key: 'p-standups', group: 'Pages', label: 'Stand-ups', icon: icon(CalendarClock), run: go('/meetings/standups') },
       { key: 'p-tasks', group: 'Pages', label: 'Tasks', icon: icon(SquareCheckBig), run: go('/tasks') },
       { key: 'p-drive', group: 'Pages', label: 'Drive', icon: icon(HardDrive), run: go('/drive') },
       { key: 'p-projects', group: 'Pages', label: 'Projects', icon: icon(FolderGit2), run: go('/projects') },
