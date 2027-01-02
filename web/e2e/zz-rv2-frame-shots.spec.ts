@@ -85,7 +85,7 @@ test('rv2 frame screenshots', async ({ as }) => {
         await snap(page, 'collapsed', width, theme);
         await page.getByRole('button', { name: 'Expand sidebar' }).click();
         // Focus view as drawn: with a conversation open, so the list steps aside too.
-        await page.getByRole('link', { name: /e2e-room/ }).first().click();
+        await page.getByText('e2e-room', { exact: true }).first().click();
         await page.waitForLoadState('networkidle').catch(() => undefined);
         await page.keyboard.press('ControlOrMeta+.');
         await snap(page, 'focus', width, theme);
