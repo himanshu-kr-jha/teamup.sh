@@ -96,11 +96,13 @@ function NowMark({ collapsed }: { collapsed: boolean }) {
 
 /**
  * The organization at the top: its logo when it has one, else TeamUp's mark
- * in a rounded square of the main colour with the name beside it, as drawn.
+ * in a rounded square of the main colour with the organization's name beside
+ * it, as drawn.
  */
 function SidebarBrand({ collapsed }: { collapsed: boolean }) {
   const branding = useBranding();
   if (branding?.logoUrl) return <BrandMark size="sm" showName={!collapsed} className={cn(collapsed && 'mx-auto')} />;
+  const name = branding?.name.trim() || 'TeamUp';
   return (
     <span className={cn('flex min-w-0 items-center gap-2.5', collapsed && 'mx-auto')}>
       <span
@@ -112,7 +114,7 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
       >
         #
       </span>
-      {collapsed ? <span className="sr-only">TeamUp</span> : <span className="min-w-0 truncate text-body font-bold">TeamUp</span>}
+      {collapsed ? <span className="sr-only">{name}</span> : <span className="min-w-0 truncate text-body font-bold">{name}</span>}
     </span>
   );
 }
@@ -220,7 +222,7 @@ export function Sidebar() {
               title={go ? shortcutHint(go, place.label).title : place.label}
               className={cn(
                 'relative flex shrink-0 items-center transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                here ? 'bg-accent font-semibold text-foreground' : 'font-medium text-foreground/80 hover:bg-accent hover:text-foreground',
+                here ? 'bg-sidebar-active font-semibold text-foreground' : 'font-medium text-foreground/80 hover:bg-accent hover:text-foreground',
                 collapsed ? 'h-10 w-11 justify-center rounded-[10px]' : 'h-9 gap-2.5 rounded-lg px-2.5 text-small'
               )}
             >

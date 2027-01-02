@@ -103,7 +103,7 @@ export function AccountMenu({ collapsed = false }: { collapsed?: boolean }) {
               Leave requests
               {waiting > 0 && (
                 <>
-                  <span className="ml-auto rounded-full bg-primary px-1.5 text-caption font-semibold leading-5 text-primary-foreground tabular-nums" aria-hidden="true">
+                  <span className={cn(VALUE, 'tabular-nums')} aria-hidden="true">
                     {waiting}
                   </span>
                   <span className="sr-only">, {waiting} waiting</span>

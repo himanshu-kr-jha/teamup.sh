@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 
-const OUT = process.env.SHOTS_OUT ?? '/private/tmp/claude-501/s/658983616863/scratchpad/rv2/shots/frame';
+const OUT = process.env.SHOTS_OUT ?? '/private/tmp/claude-501/s/658983616863/scratchpad/rv2/shots/frame/review';
 const WIDTHS = [360, 768, 1280];
 const HEIGHT: Record<number, number> = { 360: 780, 768: 1024, 1280: 860 };
 const q = (text: string) => `'${text.replace(/'/g, "''")}'`;
@@ -84,6 +84,9 @@ test('rv2 frame screenshots', async ({ as }) => {
         await page.getByRole('button', { name: 'Collapse sidebar' }).click();
         await snap(page, 'collapsed', width, theme);
         await page.getByRole('button', { name: 'Expand sidebar' }).click();
+        // Focus view as drawn: with a conversation open, so the list steps aside too.
+        await page.getByRole('link', { name: /e2e-room/ }).first().click();
+        await page.waitForLoadState('networkidle').catch(() => undefined);
         await page.keyboard.press('ControlOrMeta+.');
         await snap(page, 'focus', width, theme);
         await page.keyboard.press('ControlOrMeta+.');

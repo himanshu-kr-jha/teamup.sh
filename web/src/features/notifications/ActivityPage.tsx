@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AtSign,
   Bell,
+  Calendar,
   CalendarCheck,
   CalendarDays,
   Check,
@@ -56,12 +57,13 @@ function lookOf(type: string): { icon: LucideIcon; tone: string } {
     neutral: 'bg-muted text-muted-foreground',
   };
   if (type.endsWith('.mention')) return { icon: AtSign, tone: tone.primary };
+  // Leave, asked for or decided, is a calendar, as drawn.
+  if (type.startsWith('leave.')) return { icon: Calendar, tone: tone.success };
   if (tabOf(type) === 'approvals') return { icon: UserCheck, tone: tone.success };
   if (type.startsWith('task.')) return { icon: SquareCheckBig, tone: tone.warning };
   if (type.startsWith('call.') || type.startsWith('recording.')) return { icon: Video, tone: tone.danger };
   if (type.startsWith('meeting.')) return { icon: CalendarDays, tone: tone.info };
   if (type.startsWith('minutes.')) return { icon: FileText, tone: tone.info };
-  if (type.startsWith('leave.')) return { icon: CalendarCheck, tone: tone.success };
   if (type.startsWith('feed.')) return { icon: Zap, tone: tone.info };
   if (type.startsWith('code.')) return { icon: GitPullRequest, tone: tone.info };
   if (type.startsWith('drive.')) return { icon: FolderOpen, tone: tone.neutral };
@@ -168,28 +170,35 @@ function ActivityRow({
   const swipe = useSwipeLeft(() => void onDismiss(), !wide);
   return (
     // A phone tints what is unread, as drawn; a computer tints only the one open beside the list.
+    // A computer draws a line between rows; a phone only space.
     <li
-      className={cn('group relative touch-pan-y border-b border-border', unread && !wide && 'bg-primary-subtle/30')}
+      className={cn('group relative touch-pan-y', wide ? 'border-b border-border' : unread && 'bg-primary-subtle/30')}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       {...swipe.handlers}
     >
+      {/* The dot sits in the margin, as drawn, so every icon starts at the row's edge. */}
+      {unread && (
+        <span data-unread-dot className={cn('pointer-events-none absolute left-1.5 z-10 size-1.5 rounded-full bg-primary', wide ? 'top-[1.625rem]' : 'top-7')} aria-hidden="true" />
+      )}
       <ListRow
         asChild
-        unread={unread}
         selected={selected}
         leading={
-          <span className={cn('flex size-9 items-center justify-center rounded-lg [&_svg]:size-[1.125rem]', tone)} aria-hidden="true">
+          <span
+            className={cn('flex items-center justify-center [&_svg]:size-[1.125rem]', wide ? 'size-9 rounded-[0.625rem]' : 'size-10 rounded-xl', tone)}
+            aria-hidden="true"
+          >
             <Icon />
           </span>
         }
         title={
-          <>
+          <span className={cn(unread ? 'font-bold' : 'font-medium', !wide && 'text-body')}>
             {unread && <span className="sr-only">Unread: </span>}
             {/* Up to two lines, so a long name or title still says what happened on a phone. */}
             <span data-activity-title className="line-clamp-2 whitespace-normal break-words">
               {item.title}
             </span>
-          </>
+          </span>
         }
         // Its own block, cut at the row's edge: an inline span would run past it under the cut.
         subtitle={body ? <span className="block truncate text-foreground/80">{body}</span> : undefined}
@@ -201,7 +210,7 @@ function ActivityRow({
         }
         // Dismiss sits under the time, in the time's column, so the words keep the row's width on a phone.
         // The least height keeps it clear of the time when a row has only a title.
-        className="min-h-[4.75rem] items-start gap-3 py-3.5 pl-2 pr-4"
+        className="min-h-[4.75rem] items-start gap-3 px-4 py-3"
       >
         <Button
           variant="ghost"
@@ -368,12 +377,12 @@ function LeaveDetails({ item }: { item: ActivityItem }) {
   ];
 
   return (
-    <div className="max-w-2xl">
+    <div className="flex max-w-2xl flex-col gap-4">
       <p className="text-caption font-semibold text-muted-foreground">Leave request · {STATE_WORDS[request.status] ?? request.status}</p>
-      <h2 className="mt-2 text-section font-bold break-words">
+      <h2 className="text-section font-bold break-words">
         {request.userName} asked for {request.days !== undefined ? daysText(request.days) : 'time'} off
       </h2>
-      <dl className="mt-5 grid grid-cols-[7.5rem_1fr] gap-x-4 gap-y-2.5 text-small">
+      <dl className="grid max-w-[32.5rem] grid-cols-[6.875rem_1fr] gap-2.5 text-small">
         {rows.map(([name, value]) => (
           <div key={name} className="contents">
             <dt className="text-muted-foreground">{name}</dt>
@@ -382,9 +391,9 @@ function LeaveDetails({ item }: { item: ActivityItem }) {
         ))}
       </dl>
       {waiting && request.overBy > 0 && (
-        <p className="mt-3 text-small font-medium text-warning-subtle-foreground">Over the allowance by {daysText(request.overBy)}</p>
+        <p className="text-small font-medium text-warning-subtle-foreground">Over the allowance by {daysText(request.overBy)}</p>
       )}
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {waiting && (
           <>
             <Button className="bg-success text-success-foreground hover:bg-success/90" disabled={busy !== null} onClick={() => void decide(true)}>
@@ -567,7 +576,8 @@ export function ActivityPage() {
           <div className={cn('flex items-center gap-2 px-4', wide ? 'h-14 border-b border-border' : 'min-h-9 pt-4')}>
             <h1 className={cn('flex min-w-0 flex-1 items-baseline gap-2 font-bold', wide ? 'text-large' : 'text-page')}>
               Activity
-              {unread > 0 && <span className="text-small font-normal text-muted-foreground tabular-nums">{unread > 99 ? '99+' : unread} new</span>}
+              {/* A phone has the heading alone, as drawn. */}
+              {wide && unread > 0 && <span className="text-small font-normal text-muted-foreground tabular-nums">{unread > 99 ? '99+' : unread} new</span>}
             </h1>
             {unread > 0 && (
               <IconButton label="Mark all read" title="Mark all read" onClick={markAll} className={wide ? 'text-muted-foreground' : 'text-primary'}>
@@ -584,7 +594,9 @@ export function ActivityPage() {
                   value={t.id}
                   aria-label={count ? `${t.label}, ${count} unread` : undefined}
                   className={cn(
-                    'relative h-8 shrink-0 gap-1.5 rounded-full border border-border px-3 text-small font-medium text-foreground hover:bg-accent',
+                    // As drawn: 30 px chips on a computer, 34 px and bolder on a phone.
+                    'relative shrink-0 gap-1.5 rounded-full border border-border text-small text-foreground hover:bg-accent',
+                    wide ? 'h-[1.875rem] px-3 font-normal' : 'h-[2.125rem] px-3.5 font-semibold',
                     'data-[state=active]:border-foreground data-[state=active]:bg-foreground data-[state=active]:font-semibold data-[state=active]:text-background data-[state=active]:shadow-none',
                     // A 44 px tap area on a touch screen, without a bigger chip.
                     "coarse:after:absolute coarse:after:inset-x-0 coarse:after:-inset-y-1.5 coarse:after:content-['']"

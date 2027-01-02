@@ -140,6 +140,33 @@ describe('the Activity page', () => {
     expect(host!.textContent).toContain('3 new');
   });
 
+  it('on a phone is headed Activity alone, as drawn, and still marks all read', async () => {
+    screen.wide = false;
+    await render();
+    expect(host!.querySelector('h1')!.textContent).toBe('Activity');
+    expect(host!.textContent).not.toContain('3 new');
+    expect(button('Mark all read')).toBeDefined();
+  });
+
+  it('draws the unread dot in the margin, so the icons line up at the edge, with the title in bold', async () => {
+    await render();
+    const items = Array.from(host!.querySelectorAll<HTMLElement>('[role="tabpanel"] li'));
+    expect(items[0].querySelector('[data-unread-dot]')!.className).toContain('absolute');
+    expect(items[3].querySelector('[data-unread-dot]')).toBeNull();
+    expect(items[0].querySelector('[data-activity-title]')!.parentElement!.className).toContain('font-bold');
+    expect(items[3].querySelector('[data-activity-title]')!.parentElement!.className).not.toContain('font-bold');
+  });
+
+  it('separates rows with a line on a computer, and by space alone on a phone, as drawn', async () => {
+    await render();
+    expect(host!.querySelector('[role="tabpanel"] li')!.className).toContain('border-b');
+    act(() => root?.unmount());
+    host?.remove();
+    screen.wide = false;
+    await render();
+    expect(host!.querySelector('[role="tabpanel"] li')!.className).not.toContain('border-b');
+  });
+
   it('has the tabs All, Mentions, Approvals and Feeds, All chosen first', async () => {
     await render();
     expect(host!.querySelector('[role="tablist"]')!.getAttribute('aria-label')).toBe('Show');

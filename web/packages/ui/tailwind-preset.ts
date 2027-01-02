@@ -41,7 +41,7 @@ export default {
         ring: token('ring'),
         background: token('background'),
         foreground: token('foreground'),
-        sidebar: token('sidebar'),
+        sidebar: { DEFAULT: token('sidebar'), active: token('sidebar-active') },
         primary: tone('primary'),
         destructive: tone('destructive'),
         success: tone('success'),

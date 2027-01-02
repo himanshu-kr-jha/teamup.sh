@@ -143,6 +143,10 @@ describe('the account menu', () => {
     const item = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent!.startsWith('Leave requests'))!;
     expect(item.querySelector('.sr-only')?.textContent).toBe(', 3 waiting');
     expect(menu.querySelector('[aria-label="3 waiting"]')).toBeNull();
+    // A quiet number at the end, like What's new's, as every value in the menu is drawn.
+    const number = Array.from(item.querySelectorAll('span[aria-hidden="true"]')).find((el) => el.textContent === '3')!;
+    expect(number.className).toContain('text-muted-foreground');
+    expect(number.className).not.toContain('bg-primary');
   });
 
   it('turns focus view on', async () => {

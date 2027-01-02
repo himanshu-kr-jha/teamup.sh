@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   tourCompletedAt: null as string | null,
   counts: { chats: 0, tasks: 0, mail: 0, activity: 0 },
   callOnNow: false,
+  branding: null as null | { name: string; color: string; logoUrl: string },
 }));
 
 vi.mock('./useIsWide', () => ({ useIsWide: () => true }));
@@ -24,7 +25,7 @@ vi.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Himanshu', email: 'h@x.test', tourCompletedAt: state.tourCompletedAt }, isAuthenticated: true, isLoading: false }),
 }));
 vi.mock('@/features/branding/BrandMark', () => ({ BrandMark: () => <span>Brand</span> }));
-vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => null }));
+vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => state.branding }));
 // The pieces with a life of their own are stood in for: each has its own tests.
 vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input role="combobox" aria-label="Search people, groups, messages, files and tasks" /> }));
 vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
@@ -67,6 +68,7 @@ beforeEach(() => {
   state.tourCompletedAt = null;
   state.counts = { chats: 0, tasks: 0, mail: 0, activity: 0 };
   state.callOnNow = false;
+  state.branding = null;
   useUIStore.setState({ sidebarOpen: true, focusView: false });
 });
 
@@ -112,6 +114,22 @@ describe('the sidebar', () => {
     expect(aside.textContent).toContain('New');
     expect(aside.querySelector('input[aria-label^="Search people"]')).not.toBeNull();
     expect(aside.textContent).toContain('Your account');
+  });
+});
+
+describe('the name at the top', () => {
+  const brand = () => host!.querySelector('a[aria-label="Home"]')!.textContent;
+
+  it("is the organization's, beside the # square, as drawn", async () => {
+    state.branding = { name: 'Cognecto', color: '#0b7665', logoUrl: '' };
+    await render();
+    expect(brand()).toBe('#Cognecto');
+  });
+
+  it('is TeamUp while the organization has no name', async () => {
+    state.branding = { name: '', color: '#0b7665', logoUrl: '' };
+    await render();
+    expect(brand()).toBe('#TeamUp');
   });
 });
 
