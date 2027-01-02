@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 're
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban, Bot, Check, CheckCheck, Copy, Download, Ellipsis, Eye, FaceSlightlySmiling, Forward, ListChecks,
-  MessagesSquare, Pencil, PhoneForwarded, PhoneMissed, PhoneOff, Reply, Share2, Trash,
+  Bookmark, BookmarkCheck, MessagesSquare, Pencil, PhoneForwarded, PhoneMissed, PhoneOff, Reply, Share2, Trash,
 } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Badge } from '@teamup/ui/badge';
@@ -36,6 +36,7 @@ import { mailCardPreview, parseMailCard } from '@/features/mail/mailLinks';
 import { FeedCard } from '@/features/feeds/FeedCard';
 import { botActions, isBotMessage } from '@/features/feeds/botMessage';
 import { useForward } from './ForwardDialog';
+import { useSaveToggle } from '@/features/saved/useSaved';
 import { MessageText } from './MentionUI';
 import { replyCountLabel } from './threads';
 import { QUICK_EMOJI, reactionSummary, summariseReactions, type ReactionMap } from './reactions';
@@ -319,9 +320,15 @@ export function MessageBubble({
 
   const onReply = readOnlyThread ? undefined : onOpenThread;
   const onForward = forward && !message.pending && !isCard ? () => forward(message) : undefined;
+  // Save for later: private to whoever saves it (owner decision, 2 January 2027).
+  const saveLater = useSaveToggle(
+    deleted || message.pending || isCard ? null : { kind: 'message', itemId: message.id, place: message.channelId, label: plainText(shownText ?? '').slice(0, 300) }
+  );
   const actions = messageActions({
     onReply,
     onForward,
+    onSaveForLater: deleted || message.pending || isCard ? undefined : () => void saveLater.toggle(),
+    savedForLater: saveLater.saved,
     onSelectMessages: selectable ? selection!.start : undefined,
     content: shownText,
     onShowReads: () => setShowingReads(true),
@@ -351,6 +358,8 @@ export function MessageBubble({
       onReact={(emoji) => onToggleReaction(message.id, emoji, message.reactions)}
       onReply={onReply}
       onForward={onForward}
+      onSaveForLater={deleted || message.pending || isCard ? undefined : () => void saveLater.toggle()}
+      savedForLater={saveLater.saved}
       actions={actions}
       from={isOwn ? false : bot ? bot.name : message.userName}
     />
@@ -772,6 +781,8 @@ interface MessageAction {
 function messageActions({
   onReply,
   onForward,
+  onSaveForLater,
+  savedForLater,
   onSelectMessages,
   content,
   onShowReads,
@@ -784,6 +795,8 @@ function messageActions({
 }: {
   onReply?: () => void;
   onForward?: () => void;
+  onSaveForLater?: () => void;
+  savedForLater?: boolean;
   onSelectMessages?: () => void;
   content?: string;
   onShowReads: () => void;
@@ -797,6 +810,13 @@ function messageActions({
   const out: MessageAction[] = [];
   if (onReply) out.push({ key: 'reply', label: 'Reply in thread', icon: <MessagesSquare />, onSelect: onReply });
   if (onForward) out.push({ key: 'forward', label: 'Forward', icon: <Forward />, onSelect: onForward });
+  if (onSaveForLater) {
+    out.push(
+      savedForLater
+        ? { key: 'save', label: 'Remove from Saved', icon: <BookmarkCheck />, onSelect: onSaveForLater }
+        : { key: 'save', label: 'Save for later', icon: <Bookmark />, onSelect: onSaveForLater }
+    );
+  }
   if (onSelectMessages) out.push({ key: 'select', label: 'Select messages', icon: <ListChecks />, onSelect: onSelectMessages });
   const text = content?.trim();
   if (text) {
@@ -854,6 +874,8 @@ function MessageTools({
   onReact,
   onReply,
   onForward,
+  onSaveForLater,
+  savedForLater,
   actions,
   from,
   sheet,
@@ -863,6 +885,8 @@ function MessageTools({
   onReact: (emoji: string) => void;
   onReply?: () => void;
   onForward?: () => void;
+  onSaveForLater?: () => void;
+  savedForLater?: boolean;
   actions: MessageAction[];
   /** Who wrote it, named in the warning before a program of theirs downloads. */
   from: string | false;
@@ -939,6 +963,18 @@ function MessageTools({
       {onForward && (
         <IconButton label="Forward" size="sm" data-tool className={tool} onClick={onForward}>
           <Forward />
+        </IconButton>
+      )}
+      {onSaveForLater && (
+        <IconButton
+          label={savedForLater ? 'Remove from Saved' : 'Save for later'}
+          aria-pressed={savedForLater}
+          size="sm"
+          data-tool
+          className={cn(tool, savedForLater && 'text-primary')}
+          onClick={onSaveForLater}
+        >
+          {savedForLater ? <BookmarkCheck /> : <Bookmark />}
         </IconButton>
       )}
       <MessageActions actions={actions} onReact={onReact} from={from} sheet={sheet} />

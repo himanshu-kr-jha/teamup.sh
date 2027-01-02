@@ -7,6 +7,7 @@ import type { FeedCardData } from '@/features/feeds/types';
 
 // A person's words are read with the mention list, which needs a signed-in
 // session; what is being tested here is the bubble around them.
+vi.mock('@/features/saved/useSaved', () => ({ useSaveToggle: () => ({ saved: false, toggle: () => Promise.resolve() }) }));
 vi.mock('./MentionUI', async (importOriginal) => {
   const { createElement } = await import('react');
   return {

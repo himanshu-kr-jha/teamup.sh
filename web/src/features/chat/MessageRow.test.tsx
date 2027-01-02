@@ -5,6 +5,7 @@ import { MessageBubble } from './MessageRow';
 import { ForwardContext } from './ForwardDialog';
 import { byText, cleanup, click, render, settle } from '@/features/feeds/testing';
 import type { Message } from './types';
+import { savedApi } from '@/shared/api/client';
 
 // A person's words are read with the mention list, which needs a signed-in
 // session; what is being tested here is the row around them.
@@ -33,7 +34,10 @@ function phone(on: boolean) {
   );
 }
 
-beforeEach(() => phone(false));
+beforeEach(() => {
+  phone(false);
+  vi.spyOn(savedApi, 'list').mockResolvedValue([]);
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -104,23 +108,23 @@ describe('a message in a channel', () => {
 
   it('keeps its tools in one toolbar: react, reply in thread, forward, then more', async () => {
     const { host } = await row({ layout: 'channel' });
-    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'More actions']);
+    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'Save for later', 'More actions']);
   });
 
   it('is one stop for Tab, and the arrow keys walk its tools', async () => {
     const { host } = await row({ layout: 'channel' });
     const tools = Array.from(toolbar(host)!.querySelectorAll('button'));
-    expect(tools.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(tools.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
     tools[0].focus();
     await key(tools[0], 'ArrowRight');
     expect(document.activeElement).toBe(tools[1]);
     await key(tools[1], 'End');
-    expect(document.activeElement).toBe(tools[3]);
-    await key(tools[3], 'ArrowRight');
+    expect(document.activeElement).toBe(tools[4]);
+    await key(tools[4], 'ArrowRight');
     expect(document.activeElement).toBe(tools[0]);
     await key(tools[0], 'ArrowLeft');
-    expect(document.activeElement).toBe(tools[3]);
-    await key(tools[3], 'Home');
+    expect(document.activeElement).toBe(tools[4]);
+    await key(tools[4], 'Home');
     expect(document.activeElement).toBe(tools[0]);
   });
 
@@ -135,6 +139,17 @@ describe('a message in a channel', () => {
     const { host, props } = await row({ layout: 'channel' });
     await click(toolbar(host)!.querySelector('button[aria-label="Reply in thread"]'));
     expect(props.onOpenThread).toHaveBeenCalled();
+  });
+
+  it('saves the message for later from its toolbar, private to whoever saves it', async () => {
+    vi.spyOn(savedApi, 'list').mockResolvedValue([]);
+    const save = vi.spyOn(savedApi, 'save').mockResolvedValue({
+      id: 's1', kind: 'message', itemId: 'm1', place: 'c1', label: 'Release 2.14 is on staging.', where: '# platform', remindAt: null, createdAt: new Date().toISOString(),
+    });
+    const { host } = await row({ layout: 'channel' });
+    await click(toolbar(host)!.querySelector('button[aria-label="Save for later"]'));
+    await settle();
+    expect(save).toHaveBeenCalledWith({ kind: 'message', itemId: 'm1', place: 'c1', label: 'Release 2.14 is on staging.' });
   });
 
   it('in a read-only conversation has no reply tool', async () => {
@@ -191,7 +206,7 @@ describe('a direct message', () => {
 
   it('has the same toolbar as a channel message', async () => {
     const { host } = await row({ layout: 'bubble' });
-    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'More actions']);
+    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'Save for later', 'More actions']);
   });
 });
 

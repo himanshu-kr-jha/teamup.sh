@@ -6,6 +6,7 @@ const thread = vi.fn();
 vi.mock('@/shared/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api/client')>()),
   channelsApi: { thread: (id: string) => thread(id), markThreadRead: () => Promise.resolve() },
+  savedApi: { list: () => Promise.resolve([]) },
 }));
 vi.mock('@/features/auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('@/features/presence/usePresence', () => ({ usePresence: () => ({}) }));
