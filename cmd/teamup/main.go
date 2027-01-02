@@ -37,6 +37,8 @@ import (
 	"github.com/teamup/teamup/internal/fieldwork"
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/gcal"
+	"github.com/teamup/teamup/internal/health"
+	"github.com/teamup/teamup/internal/health/tally"
 	"github.com/teamup/teamup/internal/integrations"
 	"github.com/teamup/teamup/internal/leave"
 	"github.com/teamup/teamup/internal/mail"
@@ -1108,6 +1110,18 @@ func runServer(cmd *cobra.Command, args []string) error {
 		},
 		Logger: logger,
 	})
+	// The weekly health check for administrators (Idea 16).
+	healthService := health.New(health.Deps{
+		DB:       dbPool,
+		Quota:    quotaService,
+		Standups: callsService.StandupRates,
+		MailOn:   mailSetup.Installed,
+		Disk:     func() (uint64, uint64, error) { return system.DiskUsage("/") },
+		Mailer:   mailService,
+		BaseURL:  cfg.BaseURL,
+		Logger:   logger,
+	})
+	mailService.SetFailures(func(ctx context.Context, orgID uuid.UUID) { tally.Count(ctx, dbPool, orgID, tally.Email) })
 	router.GET("/healthz", observability.LiveHandler)
 	router.GET("/readyz", readyHandler)
 	router.GET("/healthz/live", observability.LiveHandler)
@@ -1190,6 +1204,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			feeds.RegisterRoutes(protected, feedsService)
 			notetaker.RegisterRoutes(protected, notetakerService)
 			system.RegisterRoutes(protected, systemService)
+			health.RegisterRoutes(protected, healthService)
 			apikeys.RegisterRoutes(protected, apiKeysService)
 			mcpEndpoint.Register(protected)
 		}
@@ -1428,6 +1443,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go feedsService.Run(sweepCtx, 2*time.Second)
 	// Owners of API keys that expire within a week are told, once.
 	go apiKeysService.RunExpiryWarnings(sweepCtx, time.Hour)
+	// The weekly health check, sent once by whichever replica claims the week.
+	go healthService.RunWeekly(sweepCtx, 5*time.Minute)
 
 	// Graceful shutdown.
 	//

@@ -19,6 +19,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/health/tally"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
 )
@@ -331,6 +332,7 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 			err = urlErr.Err
 		}
 		s.logger.Warn().Err(err).Str("endpoint", endpointForLog(sub.Endpoint)).Msg("push delivery failed")
+		tally.Count(ctx, s.db, sub.OrgID, tally.Push)
 		return
 	}
 	// The body has to be drained and closed or every push leaks a connection.
@@ -355,6 +357,7 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 	// push service says why in the body: Apple as {"reason": ...}, FCM and
 	// Mozilla as text.
 	default:
+		tally.Count(ctx, s.db, sub.OrgID, tally.Push)
 		s.logger.Warn().
 			Int("status", resp.StatusCode).
 			Str("push_host", host).
