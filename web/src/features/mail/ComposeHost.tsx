@@ -32,7 +32,10 @@ import {
   type TooBig,
   ATTACH_LIMIT_BYTES,
 } from './compose';
-import { composeApi } from './composeApi';
+import { composeApi, scheduledKey } from './composeApi';
+import { SendLaterButton } from './SendLaterButton';
+import { scheduledWords } from './sendLater';
+import { useToast } from '@teamup/ui/use-toast';
 import {
   autosave,
   bindKept,
@@ -42,6 +45,7 @@ import {
   keptAttachments,
   saveDraft,
   saveOnLeave,
+  scheduleMessage,
   sendMessage,
   useCompose,
   virusRefusal,
@@ -545,6 +549,28 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   const send = () => {
     if (!useCompose.getState().windows.find((x) => x.key === key)?.sending) void sendMessage(key);
   };
+  // Send later: the server sends it at the time; Undo takes it back to Drafts.
+  const laterClient = useQueryClient();
+  const laterToast = useToast();
+  const sendLater = async (at: Date) => {
+    if (useCompose.getState().windows.find((x) => x.key === key)?.sending) return;
+    const box = w.box;
+    const done = await scheduleMessage(key, at);
+    if (!done) return;
+    void laterClient.invalidateQueries({ queryKey: scheduledKey(box) });
+    laterToast.undoable(`Scheduled for ${scheduledWords(at)}`, {
+      label: 'Undo',
+      onClick: () => {
+        composeApi
+          .cancelScheduled(box, done.id)
+          .then(() => {
+            void laterClient.invalidateQueries({ queryKey: scheduledKey(box) });
+            laterToast.status('Not scheduled. It is in Drafts.');
+          })
+          .catch((err) => laterToast.error(mailError(err, 'Could not cancel the scheduled message.')));
+      },
+    });
+  };
   const close = () => {
     if (!sending) void closeMessage(key);
   };
@@ -743,9 +769,10 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     </FooterButton>
   );
   const sendButton = (
+    <div className="flex shrink-0 items-center">
     <Button
       type="button"
-      className="h-10 shrink-0 gap-2 rounded-full px-4 lg:h-9 lg:rounded-md"
+      className="h-10 shrink-0 gap-2 rounded-l-full rounded-r-none px-4 lg:h-9 lg:rounded-l-md"
       disabled={w.attachments.some((a) => a.uploading)}
       busy={w.sending}
       onClick={send}
@@ -760,6 +787,12 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         </span>
       )}
     </Button>
+    <SendLaterButton
+      disabled={w.sending || w.attachments.some((a) => a.uploading)}
+      onPick={(at) => void sendLater(at)}
+      className="h-10 rounded-l-none rounded-r-full border-l border-primary-foreground/30 lg:h-9 lg:rounded-r-md"
+    />
+    </div>
   );
 
   // Files dragged over the message: a dashed box says where they go (MailCompose board).

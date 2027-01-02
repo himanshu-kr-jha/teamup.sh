@@ -161,6 +161,29 @@ export const composeApi = {
     return data;
   },
   send: async (box: string, id: string): Promise<SendAnswer> => (await api.post<SendAnswer>(`/mail/boxes/${box}/drafts/${id}/send`)).data,
+  /** Send later: the draft goes at `at`, sent by the server. */
+  schedule: async (box: string, id: string, at: Date): Promise<ScheduledMail> =>
+    (await api.post<ScheduledMail>(`/mail/boxes/${box}/drafts/${id}/schedule`, { sendAt: at.toISOString() })).data,
+  scheduled: async (box: string): Promise<ScheduledMail[]> => (await api.get<{ scheduled: ScheduledMail[] }>(`/mail/boxes/${box}/scheduled`)).data.scheduled,
+  cancelScheduled: async (box: string, id: string): Promise<void> => {
+    await api.delete(`/mail/boxes/${box}/scheduled/${id}`);
+  },
+  sendScheduledNow: async (box: string, id: string): Promise<SendAnswer> =>
+    (await api.post<SendAnswer>(`/mail/boxes/${box}/scheduled/${id}/send`)).data,
 };
+
+/** A message waiting to be sent later, as the Scheduled folder lists it. */
+export interface ScheduledMail {
+  id: string;
+  draftId: string;
+  sendAt: string;
+  subject: string;
+  to: string[];
+  /** Why the send at its time did not go; empty while it waits. */
+  failure: string;
+  failedAt: string | null;
+}
+
+export const scheduledKey = (box: string) => ['mail', 'scheduled', box] as const;
 
 export const asAddresses = (list: Recipient[]): string[] => list.map(formatAddress);

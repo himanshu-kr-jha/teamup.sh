@@ -61,6 +61,9 @@ func (s *Service) ScheduleDraft(ctx context.Context, orgID, userID, boxID uuid.U
 	if err != nil {
 		return nil, err
 	}
+	if err := w.folders(ctx, s); err != nil {
+		return nil, err
+	}
 	d, err := s.readDraft(ctx, w, draftID)
 	if err != nil {
 		return nil, err

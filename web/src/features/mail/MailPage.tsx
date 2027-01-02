@@ -19,6 +19,7 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { ListHeader, searchWords } from './ListHeader';
 import { SWIPE_TIP, markSwipeTipSeen, swipeTipDue } from './swipeTip';
+import { ScheduledPane } from './Scheduled';
 import { LIST_FILTERS, MAIL_REFRESH_MS, filterThreads, offersArchive, isFolderKey, isOtherFolder, mailHref, positionWords, stepCursor, type FolderKey, type ListFilter } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
 import { AccessBand } from './AccessBand';
@@ -337,6 +338,10 @@ export function MailPage() {
   rememberOpened(boxes.data);
   const own = boxes.data.find(isOwn) ?? boxes.data[0];
   if (!own) return <Navigate to="/chat" replace />;
+  // Send later's Scheduled folder, beside the six.
+  if (boxParam && folderParam === 'scheduled' && boxes.data.some((b) => b.id === boxParam)) {
+    return <ScheduledScreen box={boxParam} boxes={boxes.data} q={q} />;
+  }
   if (!boxParam || !isFolderKey(folderParam)) {
     return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
   }
@@ -368,6 +373,19 @@ export function MailPage() {
         )
       }
     />
+  );
+}
+
+/** The Scheduled folder beside the folder column. */
+function ScheduledScreen({ box, boxes, q }: { box: string; boxes: NonNullable<ReturnType<typeof useMailBoxes>['data']>; q: string }) {
+  const { compose } = useOpenCompose(box);
+  return (
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-testid="mail-page">
+      <div className="relative flex min-h-0 flex-1">
+        <FolderNav box={box} boxes={boxes} q={q} onCompose={() => void compose()} />
+        <ScheduledPane box={box} />
+      </div>
+    </div>
   );
 }
 

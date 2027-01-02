@@ -40,7 +40,7 @@ func TestSendLaterWaitsAndThenSendsThroughTheUsualSend(t *testing.T) {
 	to := outside("fay")
 	subj := subject("Later please")
 	d := w.draft(w.asha, DraftBody{To: []string{to}, Subject: subj, HTML: "<p>In the morning</p>"})
-	at := time.Now().Add(time.Hour).Truncate(time.Second)
+	at := w.now.Add(time.Hour).Truncate(time.Second)
 
 	got := w.schedule(w.asha, w.boxPath(w.asha), d.ID, at)
 	if got.ID.String() == "" || !got.SendAt.Equal(at) || got.Subject != subj || len(got.To) != 1 || got.To[0] != to {
@@ -56,7 +56,7 @@ func TestSendLaterWaitsAndThenSendsThroughTheUsualSend(t *testing.T) {
 		t.Fatalf("sent %d before its time", n)
 	}
 	// Due, as after a restart with the row still there: it goes.
-	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_scheduled SET send_at = NOW() - interval '1 second' WHERE id = $1`, got.ID); err != nil {
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_scheduled SET send_at = $2 WHERE id = $1`, got.ID, w.now.Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if n := w.svc.SendDue(w.ctx()); n != 1 {
@@ -78,8 +78,8 @@ func TestCancelKeepsTheDraftAndSendNowSendsAtOnce(t *testing.T) {
 	a := w.draft(w.asha, DraftBody{To: []string{outside("gil")}, Subject: subjA, HTML: "<p>a</p>"})
 	toB := outside("hal")
 	b := w.draft(w.asha, DraftBody{To: []string{toB}, Subject: subjB, HTML: "<p>b</p>"})
-	sa := w.schedule(w.asha, w.boxPath(w.asha), a.ID, time.Now().Add(2*time.Hour))
-	sb := w.schedule(w.asha, w.boxPath(w.asha), b.ID, time.Now().Add(3*time.Hour))
+	sa := w.schedule(w.asha, w.boxPath(w.asha), a.ID, w.now.Add(2*time.Hour))
+	sb := w.schedule(w.asha, w.boxPath(w.asha), b.ID, w.now.Add(3*time.Hour))
 
 	w.must(http.StatusNoContent, w.asha, http.MethodDelete, w.boxPath(w.asha)+"/scheduled/"+sa.ID.String(), nil, nil)
 	if len(withSubject(w.inFolder(w.asha, "drafts"), subjA)) != 1 {
@@ -99,7 +99,7 @@ func TestCancelKeepsTheDraftAndSendNowSendsAtOnce(t *testing.T) {
 func TestScheduledIsTheMailboxWritersAlone(t *testing.T) {
 	w := newWorld(t)
 	d := w.draft(w.asha, DraftBody{To: []string{outside("ike")}, Subject: subject("Mine"), HTML: "<p>x</p>"})
-	s := w.schedule(w.asha, w.boxPath(w.asha), d.ID, time.Now().Add(time.Hour))
+	s := w.schedule(w.asha, w.boxPath(w.asha), d.ID, w.now.Add(time.Hour))
 
 	// Ravi cannot see, cancel or send Asha's, through her mailbox or his.
 	if rec := w.raw(w.ravi, http.MethodGet, w.boxPath(w.asha)+"/scheduled", nil); rec.Code != http.StatusNotFound {
@@ -126,13 +126,13 @@ func TestScheduledIsTheMailboxWritersAlone(t *testing.T) {
 func TestSendLaterRefusesATimeGoneOrTooFar(t *testing.T) {
 	w := newWorld(t)
 	d := w.draft(w.asha, DraftBody{To: []string{outside("jo")}, Subject: subject("When"), HTML: "<p>x</p>"})
-	for _, at := range []time.Time{time.Now().Add(-time.Minute), time.Now().Add(400 * 24 * time.Hour)} {
+	for _, at := range []time.Time{w.now.Add(-time.Minute), w.now.Add(400 * 24 * time.Hour)} {
 		if rec := w.raw(w.asha, http.MethodPost, w.boxPath(w.asha)+"/drafts/"+d.ID+"/schedule", map[string]any{"sendAt": at}); rec.Code != http.StatusBadRequest {
 			t.Errorf("a send at %s: want 400, got %d %s", at, rec.Code, rec.Body)
 		}
 	}
 	empty := w.draft(w.asha, DraftBody{Subject: subject("Nobody"), HTML: "<p>x</p>"})
-	if rec := w.raw(w.asha, http.MethodPost, w.boxPath(w.asha)+"/drafts/"+empty.ID+"/schedule", map[string]any{"sendAt": time.Now().Add(time.Hour)}); rec.Code != http.StatusBadRequest {
+	if rec := w.raw(w.asha, http.MethodPost, w.boxPath(w.asha)+"/drafts/"+empty.ID+"/schedule", map[string]any{"sendAt": w.now.Add(time.Hour)}); rec.Code != http.StatusBadRequest {
 		t.Errorf("a draft to nobody was scheduled: %d", rec.Code)
 	}
 }

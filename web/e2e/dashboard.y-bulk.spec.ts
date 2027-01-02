@@ -77,7 +77,7 @@ test('deleted tasks come back with Undo, with their comments', async ({ as }) =>
   await boxes.nth(0).check();
   await page.getByTestId('bulk-bar').getByRole('button', { name: /^Delete/ }).click();
   await page.getByRole('dialog', { name: 'Delete this task?' }).getByRole('button', { name: 'Delete' }).click();
-  const toast = page.getByRole('status').filter({ hasText: `Deleted "${title}"` });
+  const toast = page.locator('li[role="status"]').filter({ hasText: `Deleted "${title}"` });
   await expect(toast).toBeVisible();
   await expect(boxes).toHaveCount(0);
   await toast.getByRole('button', { name: 'Undo' }).click();
