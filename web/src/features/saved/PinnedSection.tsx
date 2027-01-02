@@ -362,12 +362,13 @@ export function PinnedSection() {
   return (
     <section aria-labelledby="pinned-heading" className="flex flex-col">
       <div className="flex items-center px-2.5 pb-1 pt-4">
-        <h2
+        {/* A label, not a heading: every page would carry it beside its own. */}
+        <span
           id="pinned-heading"
           className="text-caption font-semibold text-muted-foreground"
         >
           Pinned
-        </h2>
+        </span>
         <PinPicker pins={list} />
       </div>
       {list.length === 0 ? (
