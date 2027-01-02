@@ -212,7 +212,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: /Alice Archer/ })).toBeVisible();
 
-    await page.keyboard.press('ControlOrMeta+k');
+    await openPalette(page);
     await input.fill(TASKS.patCerts);
     const task = palette.getByRole('option', { name: new RegExp(TASKS.patCerts) });
     await expect(task).toBeVisible();
@@ -339,8 +339,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/settings/);
     await expect(page.getByTestId('shortcut-sheet')).toHaveCount(0);
 
-    await page.keyboard.press('ControlOrMeta+k');
-    await expect(page.getByTestId('command-palette')).toBeVisible();
+    await openPalette(page);
     await page.keyboard.press('Escape');
 
     // Remembered on this device, through a reload.

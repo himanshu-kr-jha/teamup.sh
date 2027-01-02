@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem } from './activity';
+import { ACTIVITY_TABS, PHONE_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem } from './activity';
 
 const item = (type: string, data: Record<string, unknown> = {}, extra: Partial<ActivityItem> = {}): ActivityItem => ({
   id: `${type}-1`,
@@ -37,6 +37,19 @@ describe('the tabs of Activity', () => {
     ['drive.shared', null],
   ])('puts %s under %s', (type, tab) => {
     expect(tabOf(type)).toBe(tab);
+  });
+
+  it('on a phone are All, Mentions, Tasks, Calls and Feeds, as drawn', () => {
+    expect(PHONE_TABS.map((t) => t.label)).toEqual(['All', 'Mentions', 'Tasks', 'Calls', 'Feeds']);
+  });
+
+  it('puts tasks under Tasks and calls under Calls', () => {
+    expect(inTab(item('task.assigned'), 'tasks')).toBe(true);
+    expect(inTab(item('task.comment'), 'tasks')).toBe(true);
+    expect(inTab(item('call.missed'), 'calls')).toBe(true);
+    expect(inTab(item('recording.ready'), 'calls')).toBe(true);
+    expect(inTab(item('chat.mention'), 'tasks')).toBe(false);
+    expect(inTab(item('task.mention'), 'calls')).toBe(false);
   });
 
   it('shows everything under All and only its own under the others', () => {

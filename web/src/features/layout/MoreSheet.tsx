@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, FolderGit2, HardDrive, Inbox, Keyboard, LogOut, Plane, Settings, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Folder, HardDrive, House, Inbox, Keyboard, LogOut, NotebookText, Settings, Users, type LucideIcon } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { SegmentedControl } from '@teamup/ui/segmented-control';
@@ -18,10 +18,10 @@ import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
 const ICONS: Record<MorePlace['id'], LucideIcon> = {
   drive: HardDrive,
-  projects: FolderGit2,
-  leave: Plane,
+  projects: Folder,
+  leave: House,
   organization: Users,
-  'whats-new': Sparkles,
+  'whats-new': NotebookText,
   settings: Settings,
 };
 
@@ -107,9 +107,12 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                     <Inbox aria-hidden="true" />
                     Leave requests
                     {waiting > 0 && (
-                      <span className="ml-auto rounded-full bg-primary px-1.5 text-caption font-semibold leading-5 text-primary-foreground tabular-nums" aria-label={`${waiting} waiting`}>
-                        {waiting}
-                      </span>
+                      <>
+                        <span className="ml-auto rounded-full bg-primary px-1.5 text-caption font-semibold leading-5 text-primary-foreground tabular-nums" aria-hidden="true">
+                          {waiting}
+                        </span>
+                        <span className="sr-only">, {waiting} waiting</span>
+                      </>
                     )}
                   </Link>
                 </Button>

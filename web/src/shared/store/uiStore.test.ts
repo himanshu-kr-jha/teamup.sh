@@ -49,7 +49,7 @@ describe('focus view', () => {
 describe('where the page starts, to the right of the sidebar', () => {
   it('follows the sidebar’s width, and is the whole screen in focus view', async () => {
     const { frameLeft } = await import('./index');
-    expect(frameLeft({ sidebarOpen: true, focusView: false })).toBe('lg:left-60');
+    expect(frameLeft({ sidebarOpen: true, focusView: false })).toBe('lg:left-[14.5rem]');
     expect(frameLeft({ sidebarOpen: false, focusView: false })).toBe('lg:left-16');
     expect(frameLeft({ sidebarOpen: true, focusView: true })).toBe('lg:left-0');
   });

@@ -9,6 +9,9 @@ interface UIState {
   focusView: boolean;
   toggleFocusView: () => void;
   setFocusView: (on: boolean) => void;
+  /** In focus view, the page's own list (Chat's conversations) brought back for now. */
+  focusListShown: boolean;
+  setFocusListShown: (shown: boolean) => void;
   /** What the browser tab says in place of the page's own title: the call you are in. */
   tabTitle: string | null;
   setTabTitle: (title: string | null) => void;
@@ -48,8 +51,10 @@ export const useUIStore = create<UIState>((set) => ({
     set({ sidebarOpen: open });
   },
   focusView: false,
-  toggleFocusView: () => set((state) => ({ focusView: !state.focusView })),
-  setFocusView: (on) => set({ focusView: on }),
+  toggleFocusView: () => set((state) => ({ focusView: !state.focusView, focusListShown: false })),
+  setFocusView: (on) => set({ focusView: on, focusListShown: false }),
+  focusListShown: false,
+  setFocusListShown: (shown) => set({ focusListShown: shown }),
   tabTitle: null,
   setTabTitle: (title) => set({ tabTitle: title }),
   activeChannelId: null,
@@ -62,7 +67,7 @@ export const useUIStore = create<UIState>((set) => ({
  */
 export function frameLeft({ sidebarOpen, focusView }: { sidebarOpen: boolean; focusView: boolean }): string {
   if (focusView) return 'lg:left-0';
-  return sidebarOpen ? 'lg:left-60' : 'lg:left-16';
+  return sidebarOpen ? 'lg:left-[14.5rem]' : 'lg:left-16';
 }
 
 interface Notification {

@@ -16,6 +16,7 @@ import { useOpenChat } from './useOpenChat';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
+import { IS_MAC } from '@/shared/shortcuts/keys';
 
 /** What the box finds, said in full to a screen reader and in the tooltip. */
 export const SEARCH_LABEL = 'Search people, groups, messages, files and tasks';
@@ -406,11 +407,12 @@ export function SearchBox({ variant = 'bar' }: { variant?: 'bar' | 'sidebar' } =
         placeholder={inSidebar ? 'Search or jump to' : 'Search people, groups, messages…'}
         aria-label={SEARCH_LABEL}
         {...shortcutHint('search', SEARCH_LABEL)}
-        className={cn('pl-10', inSidebar && 'h-9 bg-background pr-9 text-small [&::-webkit-search-cancel-button]:hidden')}
+        className={cn('pl-10', inSidebar && 'h-[2.125rem] bg-background pr-12 text-small [&::-webkit-search-cancel-button]:hidden')}
       />
       {inSidebar && !searching && !term && (
-        <Kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true">
-          /
+        // Ctrl+K (Cmd+K on a Mac) comes here while the sidebar shows this box; see the Sidebar.
+        <Kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 bg-transparent" aria-hidden="true">
+          {IS_MAC ? '⌘K' : 'Ctrl K'}
         </Kbd>
       )}
       {/* TeamUp's own clear in place of the browser's blue cross. */}

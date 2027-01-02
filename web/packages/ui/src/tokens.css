@@ -18,6 +18,8 @@
     --popover-foreground: 223 14% 10%;
     /* The sidebar and other side columns: a shade off the page. */
     --sidebar: 210 12% 97%;
+    /* The place you are on in the sidebar: a shade deeper than a hovered row, as drawn. */
+    --sidebar-active: 231 24% 92%;
 
     /*
      * Pine: the one colour that means "this is the thing to press". An
@@ -116,6 +118,7 @@
     --popover: 220 14% 12%;
     --popover-foreground: 216 12% 92%;
     --sidebar: 223 14% 10%;
+    --sidebar-active: 220 14% 19%;
 
     --primary: 167 55% 53%;
     --primary-foreground: 168 48% 8%;

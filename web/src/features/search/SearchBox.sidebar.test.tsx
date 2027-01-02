@@ -66,7 +66,7 @@ const clear = () => host!.querySelector<HTMLButtonElement>('button[aria-label="C
 describe('the sidebar search box', () => {
   it('shows its key while empty, and a clear button in its place once words are in it', async () => {
     const input = await mount();
-    expect(kbd()?.textContent).toBe('/');
+    expect(kbd()?.textContent).toMatch(/^(⌘K|Ctrl K)$/);
     expect(clear()).toBeNull();
     await type(input, 'ali');
     expect(kbd()).toBeNull();
@@ -81,6 +81,6 @@ describe('the sidebar search box', () => {
     await act(async () => clear()!.click());
     expect(input.value).toBe('');
     expect(document.activeElement).toBe(input);
-    expect(kbd()?.textContent).toBe('/');
+    expect(kbd()?.textContent).toMatch(/^(⌘K|Ctrl K)$/);
   });
 });

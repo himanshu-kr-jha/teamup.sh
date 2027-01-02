@@ -61,7 +61,7 @@ export function Layout() {
         <div
           className={cn(
             "flex min-w-0 flex-1 flex-col overflow-hidden transition-all duration-200",
-            focusView ? "lg:ml-0" : sidebarOpen ? "lg:ml-60" : "lg:ml-16",
+            focusView ? "lg:ml-0" : sidebarOpen ? "lg:ml-[14.5rem]" : "lg:ml-16",
           )}
         >
           <Header />

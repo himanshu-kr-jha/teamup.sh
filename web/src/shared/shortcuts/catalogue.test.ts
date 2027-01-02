@@ -85,3 +85,10 @@ describe('the sidebar in the shortcuts', () => {
     expect(all.length).toBeGreaterThan(0);
   });
 });
+
+// The sidebar's New shows C, as drawn: C opens it anywhere a page has no C of its own.
+describe('New in the shortcuts', () => {
+  it('opens New with C, from anywhere', () => {
+    expect(shortcutInfo('new')).toMatchObject({ section: 'Anywhere', keys: ['c'] });
+  });
+});

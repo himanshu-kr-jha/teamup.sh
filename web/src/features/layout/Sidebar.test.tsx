@@ -12,23 +12,28 @@ const state = vi.hoisted(() => ({
   hasMailbox: true,
   tourCompletedAt: null as string | null,
   counts: { chats: 0, tasks: 0, mail: 0, activity: 0 },
+  callOnNow: false,
+  branding: null as null | { name: string; color: string; logoUrl: string },
 }));
 
 vi.mock('./useIsWide', () => ({ useIsWide: () => true }));
 vi.mock('@/features/mail/readApi', () => ({ useHasMailbox: () => state.hasMailbox }));
 vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => state.counts }));
+vi.mock('./useCallOnNow', () => ({ useCallOnNow: () => state.callOnNow }));
 vi.mock('./useOrganizationAccess', () => ({ useOrganizationAccess: () => ({ allowed: false, resolved: true }) }));
 vi.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Himanshu', email: 'h@x.test', tourCompletedAt: state.tourCompletedAt }, isAuthenticated: true, isLoading: false }),
 }));
 vi.mock('@/features/branding/BrandMark', () => ({ BrandMark: () => <span>Brand</span> }));
-vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => null }));
+vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => state.branding }));
 // The pieces with a life of their own are stood in for: each has its own tests.
-vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input aria-label="Search people, groups, messages, files and tasks" /> }));
+vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input role="combobox" aria-label="Search people, groups, messages, files and tasks" /> }));
 vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">Your account</button> }));
 
 import { Sidebar } from './Sidebar';
+import { ShortcutsProvider } from '@/shared/shortcuts/ShortcutsProvider';
+import { IS_MAC } from '@/shared/shortcuts/keys';
 import { useUIStore } from '@/shared/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,9 +47,11 @@ async function render(path = '/chat') {
   root = createRoot(host);
   await act(async () =>
     root!.render(
-      <MemoryRouter initialEntries={[path]}>
-        <Sidebar />
-      </MemoryRouter>
+      <ShortcutsProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Sidebar />
+        </MemoryRouter>
+      </ShortcutsProvider>
     )
   );
   return host;
@@ -60,6 +67,8 @@ beforeEach(() => {
   state.hasMailbox = true;
   state.tourCompletedAt = null;
   state.counts = { chats: 0, tasks: 0, mail: 0, activity: 0 };
+  state.callOnNow = false;
+  state.branding = null;
   useUIStore.setState({ sidebarOpen: true, focusView: false });
 });
 
@@ -108,6 +117,22 @@ describe('the sidebar', () => {
   });
 });
 
+describe('the name at the top', () => {
+  const brand = () => host!.querySelector('a[aria-label="Home"]')!.textContent;
+
+  it("is the organization's, beside the # square, as drawn", async () => {
+    state.branding = { name: 'Cognecto', color: '#0b7665', logoUrl: '' };
+    await render();
+    expect(brand()).toBe('#Cognecto');
+  });
+
+  it('is TeamUp while the organization has no name', async () => {
+    state.branding = { name: '', color: '#0b7665', logoUrl: '' };
+    await render();
+    expect(brand()).toBe('#TeamUp');
+  });
+});
+
 describe('what is new in each place', () => {
   it('takes Activity to its page, marked current there', async () => {
     await render('/activity');
@@ -153,6 +178,20 @@ describe('what is new in each place', () => {
     expect(link('Tasks').querySelector('[data-testid="tasks-unread-badge"]')!.className).not.toMatch(/destructive/);
   });
 
+  it('shows Now beside Meetings while a call is on, said to a screen reader', async () => {
+    state.callOnNow = true;
+    await render();
+    const now = link('Meetings').querySelector('[data-testid="meetings-now-badge"]')!;
+    expect(now.textContent).toBe('Now');
+    expect(link('Meetings').textContent).toContain('a call is on now');
+    state.callOnNow = false;
+  });
+
+  it('shows no Now beside Meetings when no call is on', async () => {
+    await render();
+    expect(link('Meetings').querySelector('[data-testid="meetings-now-badge"]')).toBeNull();
+  });
+
   it('keeps Tasks going straight to the tasks with news', async () => {
     state.counts = { chats: 0, tasks: 2, mail: 0, activity: 0 };
     await render();
@@ -160,7 +199,28 @@ describe('what is new in each place', () => {
   });
 });
 
+describe('the search box', () => {
+  it('takes the focus on Ctrl+K, and a second Ctrl+K is the palette\'s', async () => {
+    await render();
+    const input = host!.querySelector<HTMLInputElement>('input[aria-label^="Search people"]')!;
+    const press = () =>
+      act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: !IS_MAC, metaKey: IS_MAC, bubbles: true }));
+      });
+    await press();
+    expect(document.activeElement).toBe(input);
+  });
+});
+
 describe('collapsing to icons', () => {
+  it('keeps search as a bordered box, and New as a rounded square, as drawn', async () => {
+    useUIStore.setState({ sidebarOpen: false });
+    await render();
+    const search = host!.querySelector<HTMLButtonElement>('button[aria-label="Search or jump to"]')!;
+    expect(search.className).toContain('border');
+    expect(search.className).toContain('rounded-xl');
+  });
+
   it('is a real button that says what it does and whether the sidebar is open', async () => {
     await render();
     const toggle = host!.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]')!;

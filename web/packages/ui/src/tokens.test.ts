@@ -46,6 +46,7 @@ const PAIRS: Array<[string, string]> = [
   ['foreground', 'sidebar'],
   ['muted-foreground', 'background'],
   ['muted-foreground', 'sidebar'],
+  ['foreground', 'sidebar-active'],
   ['muted-foreground', 'muted'],
   ['primary-foreground', 'primary'],
   ['primary', 'background'],

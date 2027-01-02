@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   mayAdminister: false,
   approver: false,
   pending: 0,
+  leaveLeft: null as number | null,
+  fresh: 0,
   logout: vi.fn(),
 }));
 
@@ -25,6 +27,7 @@ vi.mock('@/features/leave/LeavePage', () => ({
   useLeaveRequestCount: () => ({ data: { approver: state.approver, pending: state.pending } }),
 }));
 vi.mock('@/shared/components/UserAvatar', () => ({ UserAvatar: () => null }));
+vi.mock('./useAccountNumbers', () => ({ useLeaveLeft: () => state.leaveLeft, useWhatsNewCount: () => state.fresh }));
 
 import { AccountMenu } from './AccountMenu';
 import { useUIStore } from '@/shared/store';
@@ -55,13 +58,22 @@ async function open() {
   return document.querySelector<HTMLElement>('[role="menu"]')!;
 }
 
+/** Each entry's words, with its parts (the name, the value at its end) spaced apart. */
 const entries = (menu: HTMLElement) =>
-  Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')).map((el) => el.textContent!.replace(/\s+/g, ' ').trim());
+  Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')).map((el) =>
+    Array.from(el.childNodes)
+      .map((n) => n.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 
 beforeEach(() => {
   state.mayAdminister = false;
   state.approver = false;
   state.pending = 0;
+  state.leaveLeft = null;
+  state.fresh = 0;
   state.logout.mockReset();
   useUIStore.setState({ focusView: false });
 });
@@ -81,28 +93,44 @@ describe('the account menu', () => {
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
   });
 
-  it('holds availability, the theme, What’s new, the shortcuts, Settings, Leave and signing out, in that order', async () => {
+  it('holds availability, Leave, Settings, the theme, What’s new, the shortcuts and signing out, in the order drawn', async () => {
     await render();
     const menu = await open();
     expect(entries(menu)).toEqual([
-      'Set your availability',
-      'Light',
-      'Dark',
-      'Same as this device',
+      'Set availability Available',
+      'Leave',
+      'Settings',
+      expect.stringMatching(/^Theme (Light|Dark|Same as this device)$/),
       expect.stringMatching(/^Focus view/),
       'What’s new',
       expect.stringMatching(/^Keyboard shortcuts/),
-      'Settings',
-      'Leave',
       'Service status',
       'Sign out',
     ]);
   });
 
+  it('says how many days of leave are left, and how many changes are new, beside their entries', async () => {
+    state.leaveLeft = 12;
+    state.fresh = 2;
+    await render();
+    const menu = await open();
+    expect(entries(menu)).toContain('Leave 12 days left');
+    expect(entries(menu)).toContain('What’s new 2');
+  });
+
+  it('puts the theme a step further in, with the three choices', async () => {
+    await render();
+    const menu = await open();
+    const theme = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent!.startsWith('Theme'))!;
+    expect(theme.getAttribute('aria-haspopup')).toBe('menu');
+  });
+
   it('adds Organization only for somebody who runs something there', async () => {
     state.mayAdminister = true;
     await render();
-    expect(entries(await open())).toContain('Organization');
+    const list = entries(await open());
+    expect(list).toContain('Organization');
+    expect(list.indexOf('Organization')).toBeLessThan(list.indexOf('Settings'));
   });
 
   it('adds Leave requests, with how many wait, only for an approver', async () => {
@@ -110,8 +138,15 @@ describe('the account menu', () => {
     state.pending = 3;
     await render();
     const menu = await open();
-    expect(entries(menu)).toContainEqual(expect.stringMatching(/^Leave requests ?3$/));
-    expect(menu.querySelector('[aria-label="3 waiting"]')).not.toBeNull();
+    expect(entries(menu)).toContainEqual(expect.stringMatching(/^Leave requests ?3/));
+    // Said in words to a screen reader, which reads no label on a plain span.
+    const item = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent!.startsWith('Leave requests'))!;
+    expect(item.querySelector('.sr-only')?.textContent).toBe(', 3 waiting');
+    expect(menu.querySelector('[aria-label="3 waiting"]')).toBeNull();
+    // A quiet number at the end, like What's new's, as every value in the menu is drawn.
+    const number = Array.from(item.querySelectorAll('span[aria-hidden="true"]')).find((el) => el.textContent === '3')!;
+    expect(number.className).toContain('text-muted-foreground');
+    expect(number.className).not.toContain('bg-primary');
   });
 
   it('turns focus view on', async () => {
