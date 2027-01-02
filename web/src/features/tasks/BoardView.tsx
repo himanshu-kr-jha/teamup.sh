@@ -744,6 +744,14 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 onOpenChange={setFilterOpen}
                 count={updatedOnly ? 0 : chips.length}
               />
+              {/* What is filtered, beside Filter, as the board draws it. */}
+              {!updatedOnly && (
+                <FilterChips
+                  chips={chips}
+                  onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
+                  onClear={() => setFilter(clearedFilter(view))}
+                />
+              )}
               <DisplayMenu
                 display={display}
                 base={view.display}
@@ -763,7 +771,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
               Show all tasks
             </Button>
           </p>
-        ) : (
+        ) : wide ? null : (
           <FilterChips
             chips={chips}
             onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
