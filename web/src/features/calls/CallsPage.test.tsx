@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   fail: false,
   wide: true,
   readsNotes: true,
+  // A call read on its own, as a link to one outside the list asks for it.
+  one: null as Record<string, unknown> | null,
 }));
 
 vi.mock('@/features/auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Me' } }) }));
@@ -32,6 +34,7 @@ vi.mock('./CallLogDialog', () => ({
 vi.mock('@/shared/api/client', () => ({
   callsApi: {
     list: () => (state.fail ? Promise.reject(new Error('')) : Promise.resolve({ data: state.calls })),
+    get: (id: string) => (state.one?.id === id ? Promise.resolve({ data: state.one }) : Promise.reject(new Error('not found'))),
   },
   channelsApi: { list: () => Promise.resolve({ data: [] }) },
 }));
@@ -90,6 +93,7 @@ beforeEach(() => {
   state.fail = false;
   state.wide = true;
   state.readsNotes = true;
+  state.one = null;
 });
 
 afterEach(() => {
@@ -158,6 +162,23 @@ describe('the chosen call', () => {
     state.calls = [ended('c1', 'Release check')];
     await render('/meetings/calls?log=c1');
     expect(detail()!.querySelector('h2')!.textContent).toBe('Release check');
+  });
+
+  it('opens a call the list does not hold, such as an older one the bell links to', async () => {
+    state.calls = [ended('c1', 'Release check')];
+    state.one = ended('c9', 'Quarter review', { recorded: true });
+    await render('/meetings/calls?log=c9');
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(detail()!.querySelector('h2')!.textContent).toBe('Quarter review');
+    expect(detail()!.querySelector('[data-testid="log-body"]')!.textContent).toBe('log of c9');
+  });
+
+  it('says so when the linked call cannot be found', async () => {
+    state.calls = [ended('c1', 'Release check')];
+    await render('/meetings/calls?call=gone');
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(detail()).toBeNull();
+    expect(host!.textContent).toContain('This call could not be opened');
   });
 
   it('links to the meeting’s notes for whoever is given them', async () => {

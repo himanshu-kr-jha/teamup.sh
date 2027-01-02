@@ -159,7 +159,16 @@ export function CallsPage() {
   // A call on now is a banner above the list, with Join, rather than a row in it.
   const live = filteredCalls.filter((c) => c.status === 'active');
   const listed = filteredCalls.filter((c) => c.status !== 'active');
-  const chosen = chosenId ? calls.find((c) => c.id === chosenId) : undefined;
+  const listedChosen = chosenId ? calls.find((c) => c.id === chosenId) : undefined;
+  // A link can name a call the list does not hold: an older one, or one a filter
+  // hides. It is read on its own, as the call log used to be opened by its id.
+  const { data: fetchedChosen, isError: chosenMissing } = useQuery({
+    queryKey: ['call', chosenId],
+    queryFn: () => callsApi.get(chosenId!).then((res) => res.data as Call),
+    enabled: !!chosenId && !isPending && !listedChosen,
+    retry: false,
+  });
+  const chosen = listedChosen ?? (fetchedChosen?.id === chosenId ? fetchedChosen : undefined);
   const join = (id: string) => navigate(`/calls/${id}`, { state: { join: true } });
   const narrowed = !!searchQuery || statusFilter !== 'all' || !!channelFilter;
 
@@ -257,12 +266,26 @@ export function CallsPage() {
         <section aria-label="The chosen call" className="hidden min-w-0 flex-1 overflow-y-auto lg:block">
           {chosen ? (
             <CallDetail call={chosen} onJoin={join} />
+          ) : chosenId && chosenMissing ? (
+            <ChosenMissing onClose={() => choose(null)} />
           ) : filteredCalls.length > 0 ? (
             <EmptyState icon={<MousePointerClick />} title="Choose a call" className="py-24">
               Its recording, chat and log show here.
             </EmptyState>
           ) : null}
         </section>
+      )}
+
+      {!wide && !chosen && chosenId && chosenMissing && (
+        <Dialog open onOpenChange={(open) => !open && choose(null)}>
+          <DialogContent className="max-w-xl">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Call not found</DialogTitle>
+              <DialogDescription>The call this link names could not be opened.</DialogDescription>
+            </DialogHeader>
+            <ChosenMissing onClose={() => choose(null)} />
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* A phone: over the list. */}
@@ -277,6 +300,19 @@ export function CallsPage() {
           </DialogContent>
         </Dialog>
       )}
+    </div>
+  );
+}
+
+/** A link to a call that is gone, or that you may not see. */
+function ChosenMissing({ onClose }: { onClose: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center text-small">
+      <TriangleExclamationPoint className="size-6 text-destructive" aria-hidden="true" />
+      <p>This call could not be opened. It may have been removed, or it is not one you were on.</p>
+      <Button variant="outline" size="sm" onClick={onClose}>
+        Close
+      </Button>
     </div>
   );
 }
