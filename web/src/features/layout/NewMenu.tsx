@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Hash, Mail, MessageSquarePlus, Plus, SquareCheckBig } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
+import { Kbd } from '@teamup/ui/kbd';
+import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
+import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { orgApi } from '@/shared/api/client';
 import { useUIStore } from '@/shared/store';
@@ -35,6 +38,9 @@ export function NewMenu({ collapsed = false }: { collapsed?: boolean }) {
   const hasMailbox = useHasMailbox();
   const newEmail = useNewEmail();
   const [making, setMaking] = useState<Making>(null);
+  const [open, setOpen] = useState(false);
+  // C opens it from anywhere; a page with a C of its own (a new task, a new email) keeps it.
+  useShortcut('new', () => setOpen(true), { priority: -1 });
   const close = (open: boolean) => !open && setMaking(null);
 
   // Scheduling asks who to invite from everybody, as the calendar does; only once asked for.
@@ -51,16 +57,19 @@ export function NewMenu({ collapsed = false }: { collapsed?: boolean }) {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
           {collapsed ? (
-            <Button size="icon" className="size-10 rounded-xl" aria-label="New" title="New">
+            <Button size="icon" className="size-10 rounded-xl" aria-label="New" {...shortcutHint('new', 'New')}>
               <Plus aria-hidden="true" />
             </Button>
           ) : (
-            <Button className={cn('h-9 w-full justify-start gap-2 rounded-lg px-3 font-semibold')}>
+            <Button className={cn('h-9 w-full justify-start gap-2 rounded-lg px-3 font-semibold')} {...shortcutHint('new', 'New')}>
               <Plus aria-hidden="true" />
               New
+              <Kbd className="ml-auto h-auto min-w-0 border-0 bg-transparent p-0 text-caption text-primary-foreground/80" aria-hidden="true">
+                C
+              </Kbd>
             </Button>
           )}
         </DropdownMenuTrigger>

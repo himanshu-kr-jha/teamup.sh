@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { accountEntry, activityList, openAccount, openActivity } from './support/frame';
+import { accountEntry, activityItem, activityList, openAccount, openActivity } from './support/frame';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
 
@@ -164,6 +164,31 @@ test.describe('leave approvals', () => {
     await expect(refused).toContainText(`Turned down by ${NAME('max')} on`);
     await expect(refused).toContainText('Release week');
     await expect(balance).not.toContainText('asked');
+  });
+
+  test('his manager approves in place, beside the Activity list, as drawn', async ({ as }) => {
+    test.setTimeout(120_000);
+    const year = new Date().getFullYear();
+    const owner = await apiAs('owner');
+    const casual = (await owner.post('/leave/types', { name: 'Casual', daysPerYear: 12, carryOverMax: 0 })).id as string;
+    await owner.post('/leave/allowances/adjust', { userId: idOf('sam'), typeId: casual, days: 3, year, reason: 'Opening balance' });
+    const monday = aMonday();
+    await (await apiAs('sam')).post('/leave', { startsOn: plus(monday, 0), endsOn: plus(monday, 2), part: 'full', note: 'Family visit', typeId: casual });
+
+    const max = await as('max', { width: 1280, height: 860 });
+    await max.page.goto('/chat');
+    await openActivity(max.page);
+    await activityItem(max.page, `${NAME('sam')} asked for leave`).click();
+    const details = max.page.getByRole('region', { name: 'Details' });
+    await expect(details.getByRole('heading', { name: `${NAME('sam')} asked for 3 days off` })).toBeVisible();
+    await expect(details).toContainText('Leave request · needs your approval');
+    await expect(details).toContainText('Family visit');
+    await expect(details.getByRole('button', { name: 'Message Sam' })).toBeVisible();
+    await details.getByRole('button', { name: 'Approve' }).click();
+    await expect(details).toContainText('Leave request · approved');
+    await expect(details.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    const decided = (await (await apiAs('max')).get('/leave/requests')).recent;
+    expect(decided.map((r: { status: string }) => r.status)).toEqual(['approved']);
   });
 
   test('Sam withdraws a request, and somebody who manages nobody has no Leave requests', async ({ as }) => {
