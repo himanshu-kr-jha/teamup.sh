@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemRow, ListHeader, type RowActions } from './ItemRow';
+import { useAuthStore } from '@/shared/store/authStore';
 import { byName, cleanup, click, driveItem, names, openMenu, render, screenWidth } from './testing';
 
 // A row of Drive's table and the table's header (ticket 11): today's actions,
@@ -34,6 +35,20 @@ describe('ItemRow on a laptop', () => {
     const cells = Array.from(host.querySelectorAll('[role="gridcell"]')).map((c) => c.textContent?.trim());
     expect(cells).toContain('Alice Archer');
     expect(cells).toContain('412 KB');
+  });
+
+  it('says You for what the person owns, and when it changed in full, as the board draws it', async () => {
+    useAuthStore.setState({ user: { ...(useAuthStore.getState().user ?? ({} as never)), id: 'me', name: 'Asha Patel' } as never });
+    const today = new Date();
+    today.setHours(10, 40, 0, 0);
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ ownerName: 'Asha Patel', role: 'owner', updatedAt: today.toISOString() })} actions={everything()} />
+      </div>
+    );
+    const cells = Array.from(host.querySelectorAll('[role="gridcell"]')).map((c) => c.textContent?.trim());
+    expect(cells).toContain('You');
+    expect(cells).toContain('Today, 10:40');
   });
 
   it("offers today's actions in the menu, in the boards' order", async () => {
@@ -96,16 +111,23 @@ describe('ItemRow on a phone', () => {
 });
 
 describe('ListHeader', () => {
+  it('gives every cell of the header row the column header role', async () => {
+    const host = await render(<ListHeader allSelected={false} onSelectAll={vi.fn()} />);
+    const row = host.querySelector('[role="row"]')!;
+    const roles = Array.from(row.children).map((c) => c.getAttribute('role'));
+    expect(roles.every((r) => r === 'columnheader')).toBe(true);
+  });
+
   it('names the columns for screen readers', async () => {
     const host = await render(<ListHeader />);
-    expect(names('columnheader', host)).toEqual(['Name', 'Owner', 'Modified', 'Size']);
+    expect(names('columnheader', host).filter(Boolean)).toEqual(['Name', 'Owner', 'Modified', 'Size', 'Actions']);
   });
 
   it('sorts by a column when it is pressed, and says how it is sorted', async () => {
     const onSort = vi.fn();
     const host = await render(<ListHeader sort="name-asc" onSort={onSort} />);
     const headers = Array.from(host.querySelectorAll('[role="columnheader"]'));
-    expect(headers.map((h) => h.getAttribute('aria-sort'))).toEqual(['ascending', null, 'none', 'none']);
+    expect(headers.map((h) => h.getAttribute('aria-sort'))).toEqual([null, 'ascending', null, 'none', 'none', null]);
     await click(byName('button', 'Size', host));
     expect(onSort).toHaveBeenCalledWith('size-desc');
     await click(byName('button', 'Name', host));

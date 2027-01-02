@@ -24,24 +24,31 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { format, isThisYear, isToday, parseISO } from 'date-fns';
+import { format, isThisYear, isToday, isYesterday, parseISO } from 'date-fns';
 import { Button, IconButton } from '@teamup/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { formatBytes } from '@/features/storage/storage';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
 import type { Crumb, DriveItem } from './api';
 import { deletesOnLabel } from './drive';
 import { pathLabel, type DriveSort } from './find';
 import { columnSort, fileKind, KIND_TONE, nextSort, whenLong, type FileKind, type SortColumn } from './look';
 
-/** When something last changed, as short as it can be said. */
+/** When something last changed, as the board's table says it: "Today, 10:40", "Yesterday", "28 Dec", "28 Dec 2025". */
 export function whenLabel(iso: string): string {
   const d = parseISO(iso);
   if (Number.isNaN(d.getTime())) return '';
-  if (isToday(d)) return format(d, 'HH:mm');
+  if (isToday(d)) return `Today, ${format(d, 'HH:mm')}`;
+  if (isYesterday(d)) return 'Yesterday';
   return format(d, isThisYear(d) ? 'd MMM' : 'd MMM yyyy');
+}
+
+/** The owner's column: "You" for what the person owns, as the board draws it, else the owner's name. */
+export function ownerLabel(ownerName: string, myName: string | undefined): string {
+  return myName && ownerName === myName ? 'You' : ownerName;
 }
 
 const KIND_ICON: Record<FileKind, typeof FileIcon> = {
@@ -253,6 +260,7 @@ export function ItemRow({
 }) {
   const phone = !useMediaQuery('(min-width: 640px)');
   const [sheetOpen, setSheetOpen] = useState(false);
+  const myName = useAuthStore((s) => s.user?.name);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -299,7 +307,7 @@ export function ItemRow({
 
   const size = cells ? cells.last : item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
   const when = cells ? cells.when : whenLabel(item.updatedAt);
-  const owner = cells ? cells.owner : item.ownerName;
+  const owner = cells ? cells.owner : ownerLabel(item.ownerName, myName);
   const second = cells
     ? cells.line
     : inTrash && item.deletesOn
@@ -476,7 +484,7 @@ function HeaderCell({
   align?: 'left' | 'right';
   className?: string;
 }) {
-  if (!label) return <span className={className} />;
+  if (!label) return <span role="columnheader" className={className} />;
   const sortable = !!column && !!sort && !!onSort;
   const how = sortable ? columnSort(sort, column) : undefined;
   return (
@@ -528,7 +536,7 @@ export function ListHeader({
   const mixed = someSelected && !allSelected;
   return (
     <div role="row" className={cn(ROW_GRID, 'hidden min-h-10 border-b border-border px-2 text-caption font-medium text-muted-foreground lg:grid')}>
-      <div className="flex items-center justify-center">
+      <div role="columnheader" className="flex items-center justify-center">
         {onSelectAll && (
           <input
             type="checkbox"
@@ -548,7 +556,7 @@ export function ListHeader({
       <HeaderCell label={second} className={OWNER_COLUMN} />
       <HeaderCell label={third} column={third === 'Modified' ? 'modified' : undefined} sort={sort} onSort={onSort} />
       <HeaderCell label={last} column={last === 'Size' ? 'size' : undefined} sort={sort} onSort={onSort} align={lastAlign} />
-      <span />
+      <span role="columnheader" aria-label="Actions" />
     </div>
   );
 }

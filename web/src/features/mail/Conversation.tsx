@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { bareName, endedAccessName, endedSentence } from './access';
+import { bareName, endedAccessName, endedSentence, firstName } from './access';
+import { UserAvatar } from '@/shared/components/UserAvatar';
+import { useAuthStore } from '@/shared/store/authStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Badge } from '@teamup/ui/badge';
 import { Banner } from '@teamup/ui/banner';
@@ -227,7 +229,13 @@ function MessageView({
 }
 
 /** A conversation's actions: Archive, Move to trash, Report spam (or Not spam), Mark unread and More. */
-export function ActionBar({ folder, actions, back }: { folder: FolderKey; actions: ConversationActions; back?: ReactNode }) {
+export interface ListPosition {
+  words: string;
+  newer?: () => void;
+  older?: () => void;
+}
+
+export function ActionBar({ folder, actions, back, position }: { folder: FolderKey; actions: ConversationActions; back?: ReactNode; position?: ListPosition }) {
   // Beside the list on a laptop the pane is narrow: the words show where they fit, and stay the buttons' names.
   const word = 'sr-only xl:not-sr-only';
   const btn = 'shrink-0 px-2 text-muted-foreground hover:text-foreground xl:px-3';
@@ -296,6 +304,20 @@ export function ActionBar({ folder, actions, back }: { folder: FolderKey; action
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {position?.words && (
+        // Where this conversation is in the list, and the ones beside it (MailMain board): on a laptop only.
+        <span className="ml-auto hidden items-center gap-0.5 lg:flex">
+          <span data-testid="list-position" className="mr-1 whitespace-nowrap text-small text-muted-foreground">
+            {position.words}
+          </span>
+          <IconButton label="Newer conversation" title="Newer conversation · K" size="sm" className="text-muted-foreground" disabled={!position.newer} onClick={position.newer}>
+            <ChevronUp aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Older conversation" title="Older conversation · J" size="sm" className="text-muted-foreground" disabled={!position.older} onClick={position.older}>
+            <ChevronDown aria-hidden="true" />
+          </IconButton>
+        </span>
+      )}
     </div>
   );
 }
@@ -343,11 +365,14 @@ export function Conversation({
   folder,
   threadId,
   q,
+  position,
 }: {
   box: string;
   folder: FolderKey;
   threadId: string;
   q: string;
+  /** Where it is in the list, "3 of 40", and the way to the newer and older conversations beside it. */
+  position?: ListPosition;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -428,6 +453,9 @@ export function Conversation({
   }, [data, known, box, client, reading]);
 
   const newest = data?.[data.length - 1];
+  const myName = useAuthStore((st) => st.user?.name);
+  const replyTo = newest ? peopleOf(newest.from)[0] : undefined;
+  const replyWords = `Reply to ${firstName(replyTo?.name || replyTo?.address || '')}`;
   const saving = useSaveAttachments(box, newest);
   const subject = data ? subjectLine(newest?.subject ?? data[0]?.subject) : '';
 
@@ -519,7 +547,7 @@ export function Conversation({
       {reading ? (
         <div className="flex shrink-0 items-center border-b border-border px-2 py-1.5 lg:hidden">{backLink}</div>
       ) : (
-        <ActionBar folder={folder} actions={actions} back={backLink} />
+        <ActionBar folder={folder} actions={actions} back={backLink} position={position} />
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -594,23 +622,44 @@ export function Conversation({
                 />
               ))}
             </div>
+            {newest && folder !== 'drafts' && mayAnswer(here) && (
+              // On a laptop the answer starts inside the conversation, under its newest message (MailMain board).
+              <div role="group" aria-label="Answer" className="hidden items-center gap-2.5 rounded-xl border border-input px-3 py-2.5 lg:flex">
+                <UserAvatar name={myName} className="size-7 text-tiny" decorative />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void compose('reply', newest)}
+                  className="h-8 min-w-0 flex-1 justify-start truncate px-1 text-body font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                >
+                  {replyWords}…
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => void compose('all', newest)}>
+                  <ReplyAll aria-hidden="true" />
+                  Reply all
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => void compose('forward', newest)}>
+                  <Forward aria-hidden="true" />
+                  Forward
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>
       {newest && folder !== 'drafts' && mayAnswer(here) && (
-        <div role="group" aria-label="Answer" className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:px-6">
-          <Button type="button" variant="outline" className="h-11 min-w-0 flex-1 justify-start gap-2 rounded-full text-muted-foreground lg:h-10 lg:flex-none lg:rounded-md lg:text-foreground" onClick={() => void compose('reply', newest)}>
+        // On a phone: Reply to Mia, Reply all and Forward in a bar at the foot (PhoneMailRead board).
+        <div role="group" aria-label="Answer" className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+          <Button type="button" variant="outline" className="h-11 min-w-0 flex-1 justify-start gap-2 rounded-full text-muted-foreground" onClick={() => void compose('reply', newest)}>
             <Reply aria-hidden="true" />
-            <span className="truncate">Reply</span>
+            <span className="truncate">{replyWords}</span>
           </Button>
-          <Button type="button" variant="outline" className="h-11 w-11 gap-2 rounded-full px-0 sm:w-auto sm:px-4 lg:h-10 lg:rounded-md" aria-label="Reply all" onClick={() => void compose('all', newest)}>
+          <IconButton label="Reply all" variant="outline" className="size-11 rounded-full" onClick={() => void compose('all', newest)}>
             <ReplyAll aria-hidden="true" />
-            <span className="hidden sm:inline">Reply all</span>
-          </Button>
-          <Button type="button" variant="outline" className="h-11 w-11 gap-2 rounded-full px-0 sm:w-auto sm:px-4 lg:h-10 lg:rounded-md" aria-label="Forward" onClick={() => void compose('forward', newest)}>
+          </IconButton>
+          <IconButton label="Forward" variant="outline" className="size-11 rounded-full" onClick={() => void compose('forward', newest)}>
             <Forward aria-hidden="true" />
-            <span className="hidden sm:inline">Forward</span>
-          </Button>
+          </IconButton>
         </div>
       )}
       {dialog === 'task' && newest && <MakeTaskDialog box={box} message={newest} onClose={() => setDialog(null)} />}

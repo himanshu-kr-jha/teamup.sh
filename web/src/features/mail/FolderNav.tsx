@@ -7,8 +7,10 @@ import { Kbd } from '@teamup/ui/kbd';
 import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
+import { useStorageMe } from '@/features/storage/api';
+import { stateOf, usedPercent } from '@/features/storage/storage';
 import { badgeText } from '@/features/chat/useUnreadChats';
-import { FOLDER_LABEL, FOLDER_ROLES, folderLabel, mailHref, otherFolderKey, type FolderKey, type FolderRole } from './list';
+import { FOLDER_LABEL, FOLDER_ROLES, folderLabel, mailHref, mailStorageLine, otherFolderKey, type FolderKey, type FolderRole } from './list';
 import type { MailBox, MailFolder } from './readApi';
 import { accessTitle, bareName, untilWords } from './access';
 import { canWrite, isAccess, isOwn, isShared } from './shared';
@@ -276,16 +278,36 @@ function BoxSwitcher({ boxes, current, q }: { boxes: MailBox[]; current: MailBox
   );
 }
 
-/** The column's foot: the way to the person's own mail settings. */
+/** The column's foot: how much space mail and Drive use, and the way to the person's own mail settings. */
 function SettingsLink() {
+  const { data: me } = useStorageMe();
+  const limited = me?.quotaBytes != null;
+  const percent = me ? usedPercent(me.usedBytes, me.quotaBytes) : 0;
+  const state = me ? stateOf(me.usedBytes, me.quotaBytes) : 'ok';
   return (
-    <Link
-      to="/settings?tab=mail"
-      className={cn(ROW, 'mt-auto text-muted-foreground hover:bg-accent hover:text-foreground')}
-    >
-      <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="flex-1">Mail settings</span>
-    </Link>
+    <div className="mt-auto space-y-1 pt-2">
+      <div data-testid="mail-storage" className="px-2.5 py-2 text-caption text-muted-foreground">
+        {/* Its room is kept while the figures load, so nothing moves. */}
+        <p className="truncate">{me ? mailStorageLine(me.usedBytes, me.quotaBytes) : '\u00a0'}</p>
+        <div
+          role={limited ? 'progressbar' : undefined}
+          aria-label={limited ? 'Storage used' : undefined}
+          aria-valuemin={limited ? 0 : undefined}
+          aria-valuemax={limited ? 100 : undefined}
+          aria-valuenow={limited ? percent : undefined}
+          className={cn('mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted', !limited && 'invisible')}
+        >
+          <div
+            className={cn('h-full rounded-full', state === 'full' ? 'bg-destructive' : state === 'warning' ? 'bg-warning' : 'bg-primary')}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </div>
+      <Link to="/settings?tab=mail" className={cn(ROW, 'text-muted-foreground hover:bg-accent hover:text-foreground')}>
+        <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="flex-1">Mail settings</span>
+      </Link>
+    </div>
   );
 }
 

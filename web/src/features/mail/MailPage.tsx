@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, PenLine, Search, Trash, X } from 'lucide-react';
@@ -17,7 +17,7 @@ import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { ListHeader, searchWords } from './ListHeader';
-import { MAIL_REFRESH_MS, isFolderKey, isOtherFolder, mailHref, stepCursor, type FolderKey } from './list';
+import { LIST_FILTERS, MAIL_REFRESH_MS, filterThreads, isFolderKey, isOtherFolder, mailHref, positionWords, stepCursor, type FolderKey, type ListFilter } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
 import { AccessBand } from './AccessBand';
 import { accessOver, bareName, endedAccessName, endedSentence, rememberOpened } from './access';
@@ -33,7 +33,19 @@ function onControl(target: EventTarget | null): boolean {
   return !!el?.closest?.('a, button, [role="menuitem"], [role="option"], [role="tab"]');
 }
 
-function SearchBox({ q, onSearch, inputRef, words }: { q: string; onSearch: (q: string) => void; inputRef: RefObject<HTMLInputElement>; words: string }) {
+function SearchBox({
+  q,
+  onSearch,
+  inputRef,
+  words,
+  children,
+}: {
+  q: string;
+  onSearch: (q: string) => void;
+  inputRef: RefObject<HTMLInputElement>;
+  words: string;
+  children?: ReactNode;
+}) {
   const [text, setText] = useState(q);
   const sent = useRef(q);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -101,6 +113,34 @@ function SearchBox({ q, onSearch, inputRef, words }: { q: string; onSearch: (q: 
           </Kbd>
         )}
       </div>
+      {children}
+    </div>
+  );
+}
+
+/** All, Unread, From people, Attachments: which of the listed conversations show (MailMain board). */
+function FilterTabs({ filter, onFilter }: { filter: ListFilter; onFilter: (f: ListFilter) => void }) {
+  return (
+    <div role="tablist" aria-label="Show" className="mt-2 hidden gap-1.5 lg:flex">
+      {LIST_FILTERS.map((f) => {
+        const on = f.key === filter;
+        return (
+          <Button
+            key={f.key}
+            type="button"
+            variant="ghost"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onFilter(f.key)}
+            className={cn(
+              'h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-small font-normal',
+              on ? 'bg-foreground font-semibold text-background hover:bg-foreground/90 hover:text-background' : 'border border-input bg-background text-foreground hover:bg-accent'
+            )}
+          >
+            {f.label}
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -331,10 +371,12 @@ function MailScreen({
   useEffect(() => {
     if (changed) void listClient.resetQueries({ queryKey: [...MAIL_KEYS.threads, box, folder, q] });
   }, [changed, listClient, box, folder, q]);
+  const [filter, setFilter] = useState<ListFilter>('all');
   const items = useMemo(() => {
     const seen = new Set<string>();
-    return (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
-  }, [list.data]);
+    const listed = (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
+    return filterThreads(listed, filter);
+  }, [list.data, filter]);
   const ids = useMemo(() => items.map((t) => t.id), [items]);
   // The opening is over (its time has passed, or the server no longer opens the mailbox): the box goes from the list,
   // and the page says so in its place.
@@ -346,6 +388,7 @@ function MailScreen({
   // A new folder or a new search starts at the top.
   useEffect(() => {
     setCursor(null);
+    setFilter('all');
   }, [box, folder, q]);
 
   const open = useCallback(
@@ -429,7 +472,9 @@ function MailScreen({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[22rem] lg:flex-none lg:border-r lg:border-border xl:w-[24rem] 2xl:w-[28rem]">
           <ListHeader box={here} boxes={boxes} folder={folder} q={q} />
           {watchBox && <WatchSwitch box={watchBox} />}
-          <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} words={searchWords(here)} />
+          <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} words={searchWords(here)}>
+            <FilterTabs filter={filter} onFilter={setFilter} />
+          </SearchBox>
           {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && here?.kind !== 'left' && tidy && <EmptyTrash box={box} />}
           <ThreadList
             box={box}
@@ -445,12 +490,25 @@ function MailScreen({
             onMore={() => void list.fetchNextPage()}
             onRetry={() => void list.refetch()}
             onArchive={(id) => void act('archive', id)}
+            onTrash={(id) => void act('trash', id)}
+            onMark={(id, read) => void mark([id], read)}
             tidy={tidy}
           />
         </div>
       </div>
       {threadId ? (
-        <Conversation key={`${box}/${threadId}`} box={box} folder={folder} threadId={threadId} q={q} />
+        <Conversation
+          key={`${box}/${threadId}`}
+          box={box}
+          folder={folder}
+          threadId={threadId}
+          q={q}
+          position={{
+            words: positionWords(ids, threadId, filter === 'all' && !q ? (here?.folders.find((f) => f.role === folder)?.total ?? 0) : 0),
+            newer: ids.indexOf(threadId) > 0 ? () => open(ids[ids.indexOf(threadId) - 1]) : undefined,
+            older: ids.indexOf(threadId) >= 0 && ids.indexOf(threadId) < ids.length - 1 ? () => open(ids[ids.indexOf(threadId) + 1]) : undefined,
+          }}
+        />
       ) : (
         <NothingOpen />
       )}

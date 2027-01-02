@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, CloudOff, Inbox, LoaderCircle, Paperclip, RefreshCw, SearchX } from 'lucide-react';
+import { Archive, CloudOff, Inbox, LoaderCircle, Mail, MailOpen, Paperclip, RefreshCw, SearchX, Trash } from 'lucide-react';
 import { EmptyState } from '@teamup/ui/empty-state';
 import { Skeleton, useDelayedFlag } from '@teamup/ui/skeleton';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import {
   attachmentNote,
@@ -31,7 +31,20 @@ const SWIPE_MIN_PX = 72;
  * drag follows the finger; letting go past the line archives, anywhere short
  * of it springs back. Vertical scrolling is left to the browser.
  */
-function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; enabled: boolean; children: ReactNode }) {
+function SwipeRow({
+  onArchive,
+  onMark,
+  unread,
+  enabled,
+  children,
+}: {
+  onArchive: () => void;
+  /** Pulled to the right: marks it read, or unread again (PhoneMail board). */
+  onMark?: () => void;
+  unread: boolean;
+  enabled: boolean;
+  children: ReactNode;
+}) {
   const [dx, setDx] = useState(0);
   const [away, setAway] = useState(false);
   const start = useRef<{ x: number; y: number; id: number; locked: boolean } | null>(null);
@@ -58,7 +71,7 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     }
     moved.current = true;
-    setDx(Math.min(0, mx));
+    setDx(onMark ? mx : Math.min(0, mx));
   };
   const up = (e: ReactPointerEvent) => {
     const s = start.current;
@@ -69,6 +82,10 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
       setAway(true);
       setDx(-width);
       window.setTimeout(onArchive, 160);
+    } else if (onMark && dx >= Math.max(SWIPE_MIN_PX, width * SWIPE_SHARE)) {
+      // Marking keeps the row: it springs back, drawn read (or unread) again.
+      setDx(0);
+      onMark();
     } else {
       setDx(0);
     }
@@ -80,6 +97,12 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
         <div className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-success px-6 text-success-foreground" aria-hidden="true">
           <Archive className="mr-2 h-5 w-5" />
           <span className="text-small font-semibold">Archive</span>
+        </div>
+      )}
+      {dx > 0 && (
+        <div className="absolute inset-y-0 left-0 flex w-full items-center justify-start bg-primary px-6 text-primary-foreground" aria-hidden="true">
+          {unread ? <MailOpen className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
+          <span className="text-small font-semibold">{unread ? 'Mark read' : 'Mark unread'}</span>
         </div>
       )}
       <div
@@ -115,6 +138,8 @@ function Row({
   open,
   cursor,
   onArchive,
+  onTrash,
+  onMark,
   tidy,
 }: {
   box: string;
@@ -124,6 +149,8 @@ function Row({
   open: boolean;
   cursor: boolean;
   onArchive: (id: string) => void;
+  onTrash?: (id: string) => void;
+  onMark?: (id: string, read: boolean) => void;
   tidy: boolean;
 }) {
   const dot = unreadDot(item);
@@ -137,9 +164,14 @@ function Row({
       data-thread-id={item.id}
       data-unread={item.unread ? 'true' : 'false'}
       data-cursor={cursor ? 'true' : undefined}
-      className="border-b border-border"
+      className="group/row relative border-b border-border"
     >
-      <SwipeRow enabled={tidy && offersArchive(folder)} onArchive={() => onArchive(item.id)}>
+      <SwipeRow
+        enabled={tidy && offersArchive(folder)}
+        onArchive={() => onArchive(item.id)}
+        onMark={tidy && onMark ? () => onMark(item.id, item.unread) : undefined}
+        unread={item.unread}
+      >
         <Link
           ref={ref}
           to={mailHref(box, folder, item.id, q)}
@@ -188,6 +220,30 @@ function Row({
           </span>
         </Link>
       </SwipeRow>
+      {tidy && folder !== 'drafts' && (
+        // On a laptop the row's own actions show over its time when the pointer or the focus is on it (MailMain board).
+        <div
+          role="group"
+          aria-label={`Actions for ${subjectLine(item.subject)}`}
+          className="absolute right-3 top-2 hidden items-center gap-0.5 rounded-md bg-background/95 opacity-0 shadow-raised transition-opacity duration-fast focus-within:opacity-100 group-hover/row:opacity-100 lg:flex"
+        >
+          {offersArchive(folder) && (
+            <IconButton label="Archive" size="sm" className="size-8 text-muted-foreground" onClick={() => onArchive(item.id)}>
+              <Archive aria-hidden="true" />
+            </IconButton>
+          )}
+          {onTrash && folder !== 'trash' && folder !== 'sent' && (
+            <IconButton label="Move to trash" size="sm" className="size-8 text-muted-foreground" onClick={() => onTrash(item.id)}>
+              <Trash aria-hidden="true" />
+            </IconButton>
+          )}
+          {onMark && (
+            <IconButton label={item.unread ? 'Mark read' : 'Mark unread'} size="sm" className="size-8 text-muted-foreground" onClick={() => onMark(item.id, item.unread)}>
+              {item.unread ? <MailOpen aria-hidden="true" /> : <Mail aria-hidden="true" />}
+            </IconButton>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -236,6 +292,8 @@ export function ThreadList({
   onMore,
   onRetry,
   onArchive,
+  onTrash,
+  onMark,
   tidy = true,
 }: {
   box: string;
@@ -251,6 +309,9 @@ export function ThreadList({
   onMore: () => void;
   onRetry: () => void;
   onArchive: (id: string) => void;
+  onTrash?: (id: string) => void;
+  /** Marks a conversation read (true) or unread (false). */
+  onMark?: (id: string, read: boolean) => void;
   /** False in a mailbox opened for reading: rows are not swiped away. */
   tidy?: boolean;
 }) {
@@ -281,7 +342,7 @@ export function ThreadList({
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <ul aria-label="Conversations">
         {items.map((item) => (
-          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} tidy={tidy} />
+          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} onTrash={onTrash} onMark={onMark} tidy={tidy} />
         ))}
       </ul>
       {hasMore && (

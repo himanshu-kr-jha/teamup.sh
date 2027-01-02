@@ -262,7 +262,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     await shot(page, 'laptop-light-shared-conversation');
 
     // The reply is sent as orders@: compose's From lists it, and it is chosen.
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await page.getByRole('button', { name: /^Reply to / }).click();
     const panel = page.getByRole('dialog', { name: 'Reply' });
     await expect(panel).toBeVisible();
     await expect(recipient(page, SENDER_ADDRESS)).toBeVisible();

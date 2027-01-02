@@ -62,3 +62,51 @@ describe('the conversation list', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a row on a laptop (MailMain board)', () => {
+  const item = {
+    id: 't1',
+    subject: 'Release notes',
+    from: [{ name: 'Mia Kapoor', address: 'mia@outside.test' }],
+    snippet: 'Final draft',
+    receivedAt: new Date().toISOString(),
+    unread: true,
+    hasAttachments: false,
+    count: 1,
+  };
+  it('offers Archive, Move to trash and Mark read beside the row, outside its link', async () => {
+    const onArchive = vi.fn();
+    const onTrash = vi.fn();
+    const onMark = vi.fn();
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[item]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={onArchive}
+          onTrash={onTrash}
+          onMark={onMark}
+        />
+      </MemoryRouter>
+    );
+    const tools = document.querySelector('[role="group"][aria-label="Actions for Release notes"]')!;
+    expect(tools).not.toBeNull();
+    expect(tools.closest('a')).toBeNull();
+    const button = (name: string) => Array.from(tools.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === name)!;
+    await click(button('Archive'));
+    expect(onArchive).toHaveBeenCalledWith('t1');
+    await click(button('Move to trash'));
+    expect(onTrash).toHaveBeenCalledWith('t1');
+    await click(button('Mark read'));
+    expect(onMark).toHaveBeenCalledWith('t1', true);
+  });
+});

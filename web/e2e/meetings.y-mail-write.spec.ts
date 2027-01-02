@@ -313,7 +313,7 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await openInbox(page);
     await expect(thread(page, first.subject)).toBeVisible({ timeout: 30_000 });
     await openConversation(page, first.subject);
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await page.getByRole('button', { name: /^Reply to / }).click();
 
     // The reply goes to the sender, under "Re:", with the message quoted below a line that says who wrote it and when.
     const panel = page.getByRole('dialog', { name: 'Reply' });
