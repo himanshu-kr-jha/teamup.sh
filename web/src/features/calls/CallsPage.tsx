@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { TriangleExclamationPoint, Video, Phone, Search, RotateCcwClock, LinkHorizontal, NotebookPen, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot, Hash, MousePointerClick } from 'lucide-react';
+import { TriangleExclamationPoint, Video, Phone, Search, RotateCcwClock, LinkHorizontal, NotebookPen, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot, FileText, Hash, MousePointerClick } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
 import { Button, IconButton } from '@teamup/ui/button';
@@ -49,6 +49,8 @@ interface Call {
   durationSeconds?: number;
   /** Whether it has a recording you may watch. */
   recorded?: boolean;
+  /** Whether its minutes are written and you may read them. */
+  notesReady?: boolean;
   /** Why a call between two people never happened. */
   missedReason?: 'no_answer' | 'declined' | 'busy' | 'on_leave';
   participants?: { userId: string; userName: string; userAvatar?: string; role: string }[];
@@ -457,12 +459,21 @@ function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boo
           <span className="sr-only">
             <StatusBadge call={call} />
           </span>
-          {call.recorded && (
+          {(call.recorded || call.notesReady) && (
             <span className="flex flex-wrap items-center gap-1.5 pt-1">
-              <Badge variant="destructive" title="Recorded. The call log has the recording.">
-                <CircleDot aria-hidden="true" />
-                Recording
-              </Badge>
+              {/* In the board's order: the notes first, then the recording. */}
+              {call.notesReady && (
+                <Badge variant="secondary" className="bg-tile-violet/10 font-semibold text-tile-violet" title="The minutes are written." data-testid="notes-ready">
+                  <FileText aria-hidden="true" />
+                  Notes ready
+                </Badge>
+              )}
+              {call.recorded && (
+                <Badge variant="destructive" title="Recorded. The call log has the recording.">
+                  <CircleDot aria-hidden="true" />
+                  Recording
+                </Badge>
+              )}
             </span>
           )}
         </span>

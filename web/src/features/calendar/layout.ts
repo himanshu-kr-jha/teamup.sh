@@ -612,3 +612,16 @@ export function layerOf(item: CalendarItem): CalendarLayer {
 export function weekNowLine(days: Date[], now: Date): number | null {
   return days.some((day) => isSameDay(day, now)) ? minuteOfDay(now) : null;
 }
+
+/** "3 going", or "1 going, 2 maybe", as the event box says it. Empty with nobody going or unsure. */
+export function goingText(going: MeetingGoing | undefined): string {
+  if (!going || (going.yes === 0 && going.maybe === 0)) return '';
+  return going.maybe > 0 ? `${going.yes} going, ${going.maybe} maybe` : `${going.yes} going`;
+}
+
+/** What a meeting says about its notes: "Notes ready" once the minutes are written, else "Notes on". */
+export function meetingBadges(item: Pick<CalendarItem, 'notesOn' | 'notesReady'>): string[] {
+  if (item.notesReady) return ['Notes ready'];
+  if (item.notesOn) return ['Notes on'];
+  return [];
+}
