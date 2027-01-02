@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  sortShort,
   DEFAULT_SORT,
   SORTS,
   SORT_STORAGE_KEY,
@@ -159,5 +160,16 @@ describe('the list or grid view (Drive board)', () => {
     saveLayout(storage, 'grid');
     expect(loadLayout(storage)).toBe('grid');
     expect(loadLayout({ getItem: () => 'nonsense' })).toBe('list');
+  });
+});
+
+describe('the short sort words on a phone (PhoneDrive board)', () => {
+  it('says the column and an arrow, as the board does: Name ↑ for A to Z', () => {
+    expect(sortShort('name-asc')).toBe('Name ↑');
+    expect(sortShort('name-desc')).toBe('Name ↓');
+    expect(sortShort('modified-desc')).toBe('Modified ↓');
+    expect(sortShort('modified-asc')).toBe('Modified ↑');
+    expect(sortShort('size-desc')).toBe('Size ↓');
+    expect(sortShort('size-asc')).toBe('Size ↑');
   });
 });

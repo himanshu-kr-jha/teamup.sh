@@ -55,6 +55,31 @@ export function SettingsActions({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null;
 }
 
+/** Each section's solid tile on a phone, in the PhoneSettings board's colours. */
+const TILES: Record<string, string> = {
+  'settings:notifications': 'bg-tile-red',
+  'settings:security': 'bg-tile-blue',
+  'settings:appearance': 'bg-tile-slate',
+  'settings:storage': 'bg-tile-amber',
+  'settings:mail': 'bg-tile-sky',
+  'settings:api-keys': 'bg-tile-ink',
+  'organization:members': 'bg-tile-teal',
+  'organization:roles': 'bg-tile-orange',
+  'organization:teams': 'bg-tile-orange',
+  'organization:projects': 'bg-tile-sky',
+  'organization:leave': 'bg-tile-sky',
+  'organization:calls': 'bg-tile-green',
+  'organization:notes': 'bg-tile-violet',
+  'organization:appearance': 'bg-tile-slate',
+  'organization:email': 'bg-tile-blue',
+  'organization:storage': 'bg-tile-amber',
+  'organization:mail': 'bg-tile-sky',
+  'organization:integrations': 'bg-tile-indigo',
+  'organization:feeds': 'bg-tile-indigo',
+  'organization:api-keys': 'bg-tile-ink',
+  'organization:system': 'bg-tile-pine',
+};
+
 /**
  * Settings and Organization: a grouped list on the left and one section on
  * the right. On a phone the list is a page of its own, and a chosen section
@@ -171,8 +196,9 @@ export function SettingsShell({
                         >
                           <span
                             className={cn(
-                              'grid size-8 shrink-0 place-items-center rounded-lg bg-primary-subtle text-primary-subtle-foreground',
-                              'md:size-4 md:rounded-none md:bg-transparent',
+                              'grid size-8 shrink-0 place-items-center rounded-lg text-white',
+                              TILES[`${item.page}:${item.tab}`] ?? 'bg-primary',
+                              'md:size-4 md:rounded-none md:bg-transparent md:text-current',
                               !on && 'md:text-muted-foreground'
                             )}
                           >

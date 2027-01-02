@@ -121,9 +121,9 @@ function SearchBox({
 }
 
 /** All, Unread, From people, Attachments: which of the listed conversations show (MailMain board). */
-function FilterTabs({ filter, onFilter }: { filter: ListFilter; onFilter: (f: ListFilter) => void }) {
+export function FilterTabs({ filter, onFilter }: { filter: ListFilter; onFilter: (f: ListFilter) => void }) {
   return (
-    <div role="tablist" aria-label="Show" className="mt-2 hidden gap-1.5 lg:flex">
+    <div role="group" aria-label="Show" className="mt-2 hidden gap-1.5 lg:flex">
       {LIST_FILTERS.map((f) => {
         const on = f.key === filter;
         return (
@@ -131,8 +131,7 @@ function FilterTabs({ filter, onFilter }: { filter: ListFilter; onFilter: (f: Li
             key={f.key}
             type="button"
             variant="ghost"
-            role="tab"
-            aria-selected={on}
+            aria-pressed={on}
             onClick={() => onFilter(f.key)}
             className={cn(
               'h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-small font-normal',

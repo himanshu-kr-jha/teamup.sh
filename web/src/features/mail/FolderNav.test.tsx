@@ -47,6 +47,12 @@ describe('the folder column', () => {
     expect(links(column()).slice(0, 6)).toEqual(['Inbox', 'Sent', 'Drafts', 'Archive', 'Spam', 'Trash']);
   });
 
+  it('draws Spam as the warning sign the boards use', async () => {
+    await at('/mail/me/inbox', <FolderNav box="me" boxes={[mine]} q="" onCompose={vi.fn()} />);
+    const spam = Array.from(column().querySelectorAll('a')).find((a) => (a.getAttribute('aria-label') ?? a.textContent?.trim())?.startsWith('Spam'))!;
+    expect(spam.querySelector('svg')?.getAttribute('class')).toContain('lucide-octagon-alert');
+  });
+
   it('marks the open folder as the current page', async () => {
     await at('/mail/me/sent', <FolderNav box="me" boxes={[mine]} q="" onCompose={() => undefined} />);
     const current = column().querySelectorAll('[aria-current="page"]');

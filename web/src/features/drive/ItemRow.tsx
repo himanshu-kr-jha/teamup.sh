@@ -355,7 +355,7 @@ export function ItemRow({
         ROW_GRID,
         // On a phone a trashed row has a column more, for Restore.
         inTrash && 'grid-cols-[2.75rem_minmax(0,1fr)_auto_2.75rem]',
-        'min-h-16 border-b border-border px-2 py-2 text-small outline-none transition-colors duration-fast lg:min-h-12 lg:py-1.5',
+        'min-h-16 px-2 py-2 text-small lg:border-b lg:border-border outline-none transition-colors duration-fast lg:min-h-12 lg:py-1.5',
         'hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         current && !selected && 'bg-accent/70',
         selected && 'bg-primary-subtle hover:bg-primary-subtle',

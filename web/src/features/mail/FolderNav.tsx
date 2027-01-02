@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Fragment, useId, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Archive, Check, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Settings, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
+import { Archive, Check, ChevronDown, Eye, FileText, Folder, Inbox, OctagonAlert, PenLine, Send, Settings, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { Kbd } from '@teamup/ui/kbd';
@@ -21,7 +21,7 @@ const ICONS: Record<FolderRole, LucideIcon> = {
   sent: Send,
   drafts: FileText,
   archive: Archive,
-  junk: MailX,
+  junk: OctagonAlert,
   trash: Trash,
 };
 

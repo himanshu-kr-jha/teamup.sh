@@ -45,6 +45,18 @@ describe('SettingsShell', () => {
     expect(link('Appearance').getAttribute('href')).toBe('/settings?tab=appearance');
   });
 
+  it('draws each section on a phone in a solid colour tile of its own, as the PhoneSettings board does', async () => {
+    await shell('organization', 'members');
+    const tile = (name: string) => link(name).querySelector('span')!.className;
+    expect(tile('Notifications')).toContain('bg-tile-red');
+    expect(tile('Notifications')).toContain('text-white');
+    expect(tile('Appearance')).toContain('bg-tile-slate');
+    expect(tile('Members')).toContain('bg-tile-teal');
+    expect(tile('Meeting notes')).toContain('bg-tile-violet');
+    // On a wider screen the list is plain again.
+    expect(tile('Notifications')).toContain('md:bg-transparent');
+  });
+
   it('marks the open section, and only that one, as the current page', async () => {
     await shell('organization', 'teams');
     expect(link('Teams').getAttribute('aria-current')).toBe('page');

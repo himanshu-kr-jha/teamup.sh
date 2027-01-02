@@ -13,6 +13,12 @@ export const SORTS: { value: DriveSort; label: string }[] = [
   { value: 'size-asc', label: 'Size (smallest first)' },
 ];
 
+/** The sort in a few words above a phone's list, as the PhoneDrive board writes it: "Name ↑" for A to Z. */
+export function sortShort(sort: DriveSort): string {
+  const [column, way] = sort.split('-') as [string, 'asc' | 'desc'];
+  return `${column[0].toUpperCase()}${column.slice(1)} ${way === 'asc' ? '\u2191' : '\u2193'}`;
+}
+
 export const DEFAULT_SORT: DriveSort = 'name-asc';
 
 /** Where this browser remembers the sort, for every folder. */

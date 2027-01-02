@@ -58,6 +58,29 @@
     --info-subtle: 218 73% 94%;
     --info-subtle-foreground: 217 76% 35%;
 
+    /* Soft colours behind somebody's initials (Mail boards): one per person, picked from their address. */
+    --tint-1: 26 91% 91%;
+    --tint-2: 44 100% 82%;
+    --tint-3: 219 74% 94%;
+    --tint-4: 288 56% 93%;
+    --tint-5: 239 100% 89%;
+    --tint-6: 190 61% 84%;
+    --tint-7: 163 41% 86%;
+
+    /* Solid tiles behind white icons in a phone's settings list (PhoneSettings board); the same in dark mode. */
+    --tile-red: 4 77% 56%;
+    --tile-blue: 217 75% 45%;
+    --tile-slate: 225 10% 32%;
+    --tile-amber: 39 100% 41%;
+    --tile-sky: 206 67% 51%;
+    --tile-ink: 222 16% 16%;
+    --tile-teal: 175 77% 26%;
+    --tile-orange: 17 88% 40%;
+    --tile-green: 149 67% 37%;
+    --tile-violet: 262 83% 58%;
+    --tile-indigo: 224 76% 48%;
+    --tile-pine: 170 84% 19%;
+
     /* Lines. A field's edge is darker than a divider, so a field reads as one. */
     --border: 220 13% 91%;
     --input: 218 8% 56%;
@@ -109,6 +132,13 @@
   .dark {
     /* Native controls follow too; a date picker's icon was dark on dark. */
     color-scheme: dark;
+    --tint-1: 24 37% 21%;
+    --tint-2: 46 61% 18%;
+    --tint-3: 219 35% 22%;
+    --tint-4: 289 26% 21%;
+    --tint-5: 239 37% 29%;
+    --tint-6: 190 41% 19%;
+    --tint-7: 165 34% 18%;
     --background: 220 15% 8%;
     --foreground: 216 12% 92%;
     --card: 223 14% 10%;

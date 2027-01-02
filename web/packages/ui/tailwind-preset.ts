@@ -52,6 +52,10 @@ export default {
         accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
         popover: { DEFAULT: token('popover'), foreground: token('popover-foreground') },
         card: { DEFAULT: token('card'), foreground: token('card-foreground') },
+        tint: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [n, token(`tint-${n}`)])),
+        tile: Object.fromEntries(
+          ['red', 'blue', 'slate', 'amber', 'sky', 'ink', 'teal', 'orange', 'green', 'violet', 'indigo', 'pine'].map((n) => [n, token(`tile-${n}`)])
+        ),
       },
       fontFamily: {
         sans: [

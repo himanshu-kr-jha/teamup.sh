@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LayoutGrid, List, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
+import { ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LayoutGrid, List, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -19,7 +19,7 @@ import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshD
 import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
 import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
-import { SORTS, loadLayout, loadSort, saveLayout, saveSort, sortItems, type DriveLayout, type DriveSort } from './find';
+import { SORTS, loadLayout, sortShort, loadSort, saveLayout, saveSort, sortItems, type DriveLayout, type DriveSort } from './find';
 import { DetailsPanel } from './DetailsPanel';
 import { ItemCard, ItemRow, ListHeader } from './ItemRow';
 import { countLabel } from './look';
@@ -619,13 +619,16 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       {/* Below a laptop the table's header is not shown: the sort and the count stand above the cards. */}
       {view && !missing && !failed && !alone && items.length > 0 && (
         <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 lg:hidden">
-          <label className="relative -ml-2 flex items-center">
-            <ArrowUpDown className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+          {/* The board's "Name ↑": the short words show, and the menu under them says each sort in full. */}
+          <label className="relative -ml-2 flex h-11 items-center rounded-md px-2 text-small font-semibold text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground">
+            <span aria-hidden="true" data-testid="drive-sort-short">
+              {sortShort(sort)}
+            </span>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as DriveSort)}
               aria-label="Sort by"
-              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pl-8 pr-2 text-small font-semibold text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
             >
               {SORTS.map((s) => (
                 <option key={s.value} value={s.value}>

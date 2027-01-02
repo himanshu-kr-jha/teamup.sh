@@ -114,6 +114,7 @@ test.describe('rv2 drive, mail and settings shots', () => {
         await page.goto('/mail');
         await page.getByRole('button', { name: /New email|Write/ }).first().click();
         await page.waitForTimeout(600);
+        await page.getByPlaceholder('Subject').fill('Contract review notes');
         await shot(page, `mail-compose-${tag}`);
         await page.keyboard.press('Escape');
         await page.goto('/settings?tab=mail');
@@ -132,11 +133,13 @@ test.describe('rv2 drive, mail and settings shots', () => {
     }
   }
 
-  test('admin mail tab at 1280', async ({ as }) => {
-    const { page } = await as('owner', { width: 1280, height: 800 });
-    await page.goto('/organization?tab=mail');
-    await shot(page, 'mail-admin-1280-light');
-    await page.goto('/organization');
-    await shot(page, 'organization-1280-light');
-  });
+  for (const [w, h, theme] of [[1280, 800, 'light'], [1280, 800, 'dark'], [360, 780, 'light']] as const) {
+    test(`admin pages at ${w} ${theme}`, async ({ as }) => {
+      const { page } = await as('owner', { width: w, height: h, theme });
+      await page.goto('/organization?tab=mail');
+      await shot(page, `mail-admin-${w}-${theme}`);
+      await page.goto('/organization');
+      await shot(page, `organization-${w}-${theme}`);
+    });
+  }
 });

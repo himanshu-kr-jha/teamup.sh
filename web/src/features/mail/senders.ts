@@ -23,17 +23,9 @@ export function senderLook(person: Person | undefined, logoUrl: string | null | 
 
 /**
  * The soft colours initials sit on (MailMain and PhoneMail boards), each with
- * its dark-mode twin. The text on them is the page's own, so it reads on both.
+ * its dark-mode twin in tokens.css. The text on them is the page's own, so it reads on both.
  */
-export const SENDER_TINTS = [
-  'bg-[#fde6d4] dark:bg-[#4a3222]',
-  'bg-[#ffe7a3] dark:bg-[#4a3d12]',
-  'bg-[#e4ecfb] dark:bg-[#24314a]',
-  'bg-[#f3e3f7] dark:bg-[#3d2742]',
-  'bg-[#c9caff] dark:bg-[#2f3066]',
-  'bg-[#bde7ef] dark:bg-[#1d3f46]',
-  'bg-[#cdeae2] dark:bg-[#1e3d35]',
-] as const;
+export const SENDER_TINTS = ['bg-tint-1', 'bg-tint-2', 'bg-tint-3', 'bg-tint-4', 'bg-tint-5', 'bg-tint-6', 'bg-tint-7'] as const;
 
 /** A sender's colour, always the same for one address, and their shape: a person round, a machine (billing@, no-reply@) square. */
 export function senderTint(person: Person | undefined): { tint: (typeof SENDER_TINTS)[number]; shape: 'round' | 'square' } {
