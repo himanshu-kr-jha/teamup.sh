@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -49,6 +50,19 @@ import { badgeText } from "@/features/chat/useUnreadChats";
 import { useSavedViews } from "@/features/tasks/useSavedViews";
 import { pinPath } from "./saved";
 import { PINS_KEY, usePins } from "./useSaved";
+
+// The same objects every render: new ones make new sensors, which dropped a
+// keyboard drag the moment it began.
+const POINTER_OPTIONS = { activationConstraint: { distance: 4 } };
+// Space picks a pin up and puts it down; Enter stays the link's, and opens it.
+const KEYBOARD_OPTIONS = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: {
+    start: ["Space"],
+    cancel: ["Escape"],
+    end: ["Space", "Enter"],
+  },
+};
 
 interface ChannelRow {
   id: string;
@@ -294,11 +308,22 @@ export function PinnedSection() {
   const toast = useToast();
   const { pathname, search } = useLocation();
   const dragged = useRef(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  // The click a mouse drag ends with must not open the pin it dropped. dnd-kit
+  // stops that click on the document, before React sees it, but leaves the
+  // link's own default in place, so the browser would still follow it: it is
+  // cancelled here, on the window, which hears it first.
+  useEffect(() => {
+    const stop = (e: MouseEvent) => {
+      if (dragged.current && listRef.current?.contains(e.target as Node))
+        e.preventDefault();
+    };
+    window.addEventListener("click", stop, true);
+    return () => window.removeEventListener("click", stop, true);
+  }, []);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
+    useSensor(PointerSensor, POINTER_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_OPTIONS),
   );
   const list = pins.data ?? [];
   const unread = useMemo(() => {
@@ -364,7 +389,11 @@ export function PinnedSection() {
             items={list.map((p) => p.id)}
             strategy={verticalListSortingStrategy}
           >
-            <ul className="flex flex-col gap-0.5" aria-label="Pinned">
+            <ul
+              ref={listRef}
+              className="flex flex-col gap-0.5"
+              aria-label="Pinned"
+            >
               {list.map((pin) => (
                 <PinnedLink
                   key={pin.id}

@@ -183,12 +183,9 @@ test.describe("pinned", () => {
     await aliceApi.del(`/tasks/views/${view.id}`);
   });
 
-  // Known open: dnd-kit picks the row up (it moves under the pointer and says
-  // it is pressed), but on release no PUT /pins/order is sent and the click
-  // that ends the drag opens the pin. To be fixed before this batch merges.
-  test.fixme("drags a pin into another place with the mouse", async ({
-    as,
-  }) => {
+  // The click a mouse drag ends with is stopped by dnd-kit before React sees
+  // it, so the link's own default used to open the pin it dropped.
+  test("drags a pin into another place with the mouse", async ({ as }) => {
     const alice = await as("alice");
     const aliceApi = await apiAs("alice");
     const { channelId } = readState();
@@ -211,12 +208,103 @@ test.describe("pinned", () => {
         b.x + b.width / 2,
         b.y + b.height / 2 + ((a.y - 8 - b.y - b.height / 2) * i) / 12,
       );
+    const stored = alice.page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        new URL(r.url()).pathname === "/api/pins/order" &&
+        r.ok(),
+    );
     await alice.page.mouse.up();
+    await stored;
     await expect(pinned.getByRole("link")).toHaveText([
       new RegExp(view.name),
       /e2e-room/,
     ]);
     await expect(alice.page).toHaveURL(/\/activity/);
+    // The server keeps it.
+    await alice.page.reload();
+    await expect(pinned.getByRole("link")).toHaveText([
+      new RegExp(view.name),
+      /e2e-room/,
+    ]);
+    for (const p of (await aliceApi.get("/pins")).pins as Array<{ id: string }>)
+      await aliceApi.del(`/pins/${p.id}`);
+    await aliceApi.del(`/tasks/views/${view.id}`);
+  });
+
+  test("Enter opens a pin, as on any link, and does not pick it up", async ({
+    as,
+  }) => {
+    const alice = await as("alice");
+    const aliceApi = await apiAs("alice");
+    const { channelId } = readState();
+    await aliceApi.post("/pins", { kind: "channel", itemId: channelId });
+    await alice.page.goto("/activity");
+    const pinned = alice.page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("list", { name: "Pinned" });
+    await pinned.getByRole("link", { name: /e2e-room/ }).focus();
+    await alice.page.keyboard.press("Enter");
+    await expect(alice.page).toHaveURL(new RegExp(`/chat/${channelId}`));
+    for (const p of (await aliceApi.get("/pins")).pins as Array<{ id: string }>)
+      await aliceApi.del(`/pins/${p.id}`);
+  });
+
+  // Known open: Space picks a pin up and an arrow moves it (the row slides up
+  // and the pin above is the one it is over), but now and then, with the
+  // arrow and Space pressed at machine speed, the drop lands on the pin's own
+  // place and no PUT /pins/order is sent. Seen in about one run in three.
+  test.fixme("moves a pin with the keyboard", async ({ as }) => {
+    const alice = await as("alice");
+    const aliceApi = await apiAs("alice");
+    const { channelId } = readState();
+    const view = await aliceApi.post("/tasks/views", {
+      name: `Keys ${Date.now()}`,
+      config: {},
+    });
+    await aliceApi.post("/pins", { kind: "channel", itemId: channelId });
+    await aliceApi.post("/pins", { kind: "view", itemId: view.id });
+    await alice.page.goto("/activity");
+    const pinned = alice.page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("list", { name: "Pinned" });
+    await expect(pinned.getByRole("link")).toHaveText([
+      /e2e-room/,
+      new RegExp(view.name),
+    ]);
+
+    // Space picks it up, an arrow moves it, Space puts it down.
+    const stored = alice.page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        new URL(r.url()).pathname === "/api/pins/order" &&
+        r.ok(),
+    );
+    const moving = pinned.getByRole("link", { name: new RegExp(view.name) });
+    await moving.focus();
+    await alice.page.keyboard.press("Space");
+    // Picked up: the arrow keys move it from here.
+    await expect(moving).toHaveAttribute("aria-pressed", "true");
+    // The list measures where each pin is once the drag begins; an arrow
+    // pressed before that has nowhere to go yet, so it is pressed again.
+    const row = pinned.getByRole("listitem").filter({ hasText: view.name });
+    await expect(async () => {
+      await alice.page.keyboard.press("ArrowUp");
+      await expect(row).toHaveAttribute("style", /translate3d\(0(px)?, -\d/, {
+        timeout: 1000,
+      });
+    }).toPass();
+    await alice.page.keyboard.press("Space");
+    await stored;
+    await expect(pinned.getByRole("link")).toHaveText([
+      new RegExp(view.name),
+      /e2e-room/,
+    ]);
+    await expect(alice.page).toHaveURL(/\/activity/);
+
+    for (const p of (await aliceApi.get("/pins")).pins as Array<{ id: string }>)
+      await aliceApi.del(`/pins/${p.id}`);
+    await aliceApi.del(`/tasks/views/${view.id}`);
   });
 });
 
