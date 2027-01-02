@@ -30,6 +30,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/meetings", h.ScheduleMeeting)
 	rg.PATCH("/meetings/:id", h.UpdateMeeting)
 	rg.DELETE("/meetings/:id", h.CancelMeeting)
+	rg.PUT("/meetings/:id/rsvp", h.Respond)
 }
 
 func caller(c *gin.Context) (orgID, userID uuid.UUID, ok bool) {
@@ -122,6 +123,8 @@ func (h *Handler) Calendar(c *gin.Context) {
 		httpx.Error(c, err, "failed to load calendar")
 		return
 	}
+	user := auth.GetUserFromContext(c)
+	keepReadableNotes(items, user.Can(auth.PermNotesReadAll), user.Can(auth.PermNotesReadOwn), target == viewer)
 	if items == nil {
 		items = []Item{}
 	}

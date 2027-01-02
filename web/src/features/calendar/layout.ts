@@ -1,6 +1,7 @@
 import { addDays, addMinutes, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { formatTime } from '@/shared/utils/cn';
 import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
+import type { MeetingAnswer, MeetingGoing } from '@/shared/api/client';
 import type { Repeat } from './recurrence';
 
 /**
@@ -53,6 +54,12 @@ export interface CalendarItem {
   organizer?: string;
   /** An event of whole days (an invitation by mail): it goes in the all-day row, never as a 24-hour block. */
   allDay?: boolean;
+  /** On a TeamUp meeting: this person's answer, and how everybody answered ("3 going"). */
+  rsvp?: MeetingAnswer;
+  going?: MeetingGoing;
+  /** The note-taker is to take notes in it; its minutes are written. */
+  notesOn?: boolean;
+  notesReady?: boolean;
 }
 
 const HALF_DAY = 12 * 60 * 60 * 1000;
@@ -604,4 +611,17 @@ export function layerOf(item: CalendarItem): CalendarLayer {
 /** Where the now line crosses a week or day, in minutes, when today is on it. */
 export function weekNowLine(days: Date[], now: Date): number | null {
   return days.some((day) => isSameDay(day, now)) ? minuteOfDay(now) : null;
+}
+
+/** "3 going", or "1 going, 2 maybe", as the event box says it. Empty with nobody going or unsure. */
+export function goingText(going: MeetingGoing | undefined): string {
+  if (!going || (going.yes === 0 && going.maybe === 0)) return '';
+  return going.maybe > 0 ? `${going.yes} going, ${going.maybe} maybe` : `${going.yes} going`;
+}
+
+/** What a meeting says about its notes: "Notes ready" once the minutes are written, else "Notes on". */
+export function meetingBadges(item: Pick<CalendarItem, 'notesOn' | 'notesReady'>): string[] {
+  if (item.notesReady) return ['Notes ready'];
+  if (item.notesOn) return ['Notes on'];
+  return [];
 }

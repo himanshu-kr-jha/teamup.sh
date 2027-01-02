@@ -90,6 +90,8 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "new-dm", Method: http.MethodPost, Route: "/api/channels/direct", Limit: per(300, hour), Who: ratelimit.ByUser},
 	{Name: "add-to-channel", Method: http.MethodPost, Route: "/api/channels/:id/members", Limit: per(300, hour), Who: ratelimit.ByUser},
 	{Name: "new-call", Method: http.MethodPost, Route: "/api/calls", Limit: per(120, hour), Who: ratelimit.ByUser},
+	// A reaction floats over a call for everybody; the call limits bursts itself.
+	{Name: "call-reaction", Method: http.MethodPost, Route: "/api/calls/:id/reactions", Limit: per(120, minute), Who: ratelimit.ByUser},
 	{Name: "knock", Method: http.MethodPost, Route: "/api/calls/:id/knock", Limit: per(30, minute), Who: ratelimit.ByUser},
 	// Ringing colleagues into a call that is going. The same person can be rung
 	// into one call only a few times in ten minutes as well (add_people.go).

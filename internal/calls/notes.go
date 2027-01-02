@@ -335,3 +335,36 @@ func (h *Handler) getGuestNotes(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, st)
 }
+
+// markNotesReady sets NotesReady on each call whose minutes are written and
+// that this person may read: every meeting's with readAll, else the ones they
+// were in, as the minutes themselves are given out (internal/notetaker).
+func (s *Service) markNotesReady(ctx context.Context, orgID, userID uuid.UUID, readAll bool, calls []CallModel) error {
+	if len(calls) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(calls))
+	for i := range calls {
+		ids[i] = calls[i].ID
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT n.call_id FROM meeting_notes n
+		WHERE n.org_id = $1 AND n.call_id = ANY($2) AND n.status = 'ready' AND n.minutes IS NOT NULL
+		  AND ($3 OR EXISTS (SELECT 1 FROM call_participants p WHERE p.call_id = n.call_id AND p.user_id = $4 AND p.joined_at IS NOT NULL))
+	`, orgID, ids, readAll, userID)
+	if err != nil {
+		return fmt.Errorf("find minutes: %w", err)
+	}
+	ready, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return fmt.Errorf("find minutes: %w", err)
+	}
+	has := map[uuid.UUID]bool{}
+	for _, id := range ready {
+		has[id] = true
+	}
+	for i := range calls {
+		calls[i].NotesReady = has[calls[i].ID]
+	}
+	return nil
+}

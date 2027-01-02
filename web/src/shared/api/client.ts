@@ -242,6 +242,11 @@ export interface MeetingMinutes {
   pauses?: NotesPause[];
 }
 
+/** The Notes tab's view of a call's notes: the minutes' shape, or 'none' before any are taken. */
+export interface LiveNotes extends Omit<MeetingMinutes, 'status'> {
+  status: MeetingMinutes['status'] | 'none';
+}
+
 /** A stretch of a call when notes were off. No from: off from the start; no to: off to the end. */
 export interface NotesPause {
   from?: string;
@@ -294,6 +299,8 @@ export const notetakerApi = {
     llmBaseUrl: string;
   }) => api.put<NotetakerSettings>('/org/notetaker', data),
   minutes: (callId: string) => api.get<MeetingMinutes>(`/calls/${callId}/minutes`),
+  /** The running notes for the Notes tab in a call; status 'none' before any are taken. */
+  liveNotes: (callId: string) => api.get<LiveNotes>(`/calls/${callId}/live-notes`),
   /** Writes failed minutes again from the saved transcript; they arrive as after a call. */
   retry: (callId: string) => api.post<{ status: 'writing' }>(`/calls/${callId}/minutes/retry`),
   /** Meetings with notes, newest first: the caller's own, or every one for an administrator's `scope: 'all'`. */
@@ -1027,6 +1034,10 @@ export const callsApi = {
     api.post<{ id: string; roomName: string }>('/calls', data),
   /** Whether notes are being taken in a call, for somebody who may join it. */
   notes: (id: string) => api.get<CallNotesState>(`/calls/${id}/notes`),
+  /** Mutes every microphone in the call but yours: for the host and administrators. Anybody may unmute again. */
+  muteEveryone: (id: string) => api.post<{ muted: number }>(`/calls/${id}/mute-everyone`),
+  /** A reaction the whole room sees float over your tile; never kept. */
+  react: (id: string, emoji: string) => api.post(`/calls/${id}/reactions`, { emoji }),
   /** Pauses or resumes the notes, for anybody in the call. */
   setNotes: (id: string, on: boolean) => api.put<CallNotesState>(`/calls/${id}/notes`, { on }),
   /** Whether a new call takes notes unless told otherwise. */
@@ -1180,6 +1191,15 @@ export const calendarApi = {
   disconnectGoogle: () => api.delete('/calendar/google'),
 };
 
+export type MeetingAnswer = 'yes' | 'maybe' | 'no';
+
+/** How everybody on a meeting answered; the organizer is a yes until they say otherwise. */
+export interface MeetingGoing {
+  yes: number;
+  maybe: number;
+  no: number;
+}
+
 export interface GoogleCalendarStatus {
   /** False until an administrator has set Google Calendar up. */
   available: boolean;
@@ -1203,6 +1223,9 @@ export const meetingsApi = {
     ),
   /** For an occurrence of a recurring meeting, scope says which of them. */
   cancel: (id: string, scope?: SeriesScope) => api.delete(`/meetings/${id}`, { params: scope ? { scope } : undefined }),
+  /** Your answer to a meeting you are invited to: yes, maybe, no, or '' to take it back. */
+  respond: (id: string, answer: MeetingAnswer | '') =>
+    api.put<{ answer: MeetingAnswer | ''; going: MeetingGoing }>(`/meetings/${id}/rsvp`, { answer }),
 };
 
 export const standingApi = {

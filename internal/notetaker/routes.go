@@ -19,6 +19,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	rg.GET("/org/notetaker", requireAdmin, s.getSettings)
 	rg.PUT("/org/notetaker", requireAdmin, s.putSettings)
 	rg.GET("/calls/:id/minutes", s.getMinutes)
+	rg.GET("/calls/:id/live-notes", s.getLiveNotes)
 	rg.POST("/calls/:id/minutes/retry", s.retryMinutes)
 	rg.GET("/meeting-notes", s.listNotes)
 }
@@ -228,6 +229,32 @@ func (s *Service) getMinutes(c *gin.Context) {
 	}
 	if err != nil {
 		httpx.Error(c, err, "failed to read the minutes")
+		return
+	}
+	c.JSON(http.StatusOK, notes)
+}
+
+// getLiveNotes is the Notes tab in a call: the running notes, as getMinutes
+// gives them, except that a call with no notes yet is {"status": "none"}
+// rather than a missing page, for somebody who may read its notes. Anybody
+// else is refused as getMinutes refuses them.
+func (s *Service) getLiveNotes(c *gin.Context) {
+	orgID, userID, isAdmin, ok := caller(c)
+	if !ok {
+		return
+	}
+	callID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	notes, err := s.LiveNotesFor(c.Request.Context(), orgID, callID, userID, isAdmin)
+	if errors.Is(err, ErrNoNotes) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "call not found"})
+		return
+	}
+	if err != nil {
+		httpx.Error(c, err, "failed to read the notes")
 		return
 	}
 	c.JSON(http.StatusOK, notes)

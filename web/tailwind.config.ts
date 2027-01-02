@@ -48,6 +48,13 @@ export default {
           '10%': { opacity: '1' },
           '100%': { opacity: '0', transform: 'translate(var(--drift), 150px) rotate(var(--turn))' },
         },
+        // A reaction in a call rises over its sender's tile and fades.
+        'reaction-rise': {
+          '0%': { opacity: '0', transform: 'translateY(0) scale(0.6)' },
+          '12%': { opacity: '1', transform: 'translateY(-12px) scale(1)' },
+          '80%': { opacity: '1' },
+          '100%': { opacity: '0', transform: 'translateY(-140px) scale(1)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
@@ -58,6 +65,7 @@ export default {
         'tour-pulse': 'tour-pulse 1.8s ease-in-out infinite',
         'tour-ring': 'tour-ring 2.4s ease-in-out infinite',
         'tour-confetti': 'tour-confetti 1.8s ease-out forwards',
+        'reaction-rise': 'reaction-rise 4s ease-out forwards',
       },
     },
   },

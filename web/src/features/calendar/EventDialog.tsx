@@ -4,7 +4,7 @@ import { PERMS, can, readsNotes } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Ellipsis, ExternalLink, NotebookPen, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
+import { Ellipsis, ExternalLink, FileText, NotebookPen, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
 import { format } from 'date-fns';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { UserAvatar, usePictures } from '@/shared/components/UserAvatar';
@@ -20,7 +20,21 @@ import { AnswerButtons } from '@/features/mail/AnswerButtons';
 import { inviteStateWord, normalizeInviteState, type InviteState } from '@/features/mail/invites';
 import { CallLogDialog } from '@/features/calls/CallLogDialog';
 import { useJoinStanding } from '@/features/calls/standing/StandingMeetings';
-import { JOIN_EARLY_MINUTES, extendedText, itemLabel, joinTarget, kindLabel, meetingMissed, meetingStillOn, shortRange, type CalendarItem } from './layout';
+import {
+  JOIN_EARLY_MINUTES,
+  extendedText,
+  goingText,
+  itemLabel,
+  joinTarget,
+  kindLabel,
+  meetingBadges,
+  meetingMissed,
+  meetingStillOn,
+  shortRange,
+  type CalendarItem,
+} from './layout';
+import { MeetingAnswerButtons } from './MeetingAnswer';
+import type { MeetingAnswer, MeetingGoing } from '@/shared/api/client';
 import { ScopeDialog } from './ScopeDialog';
 import type { SeriesScope } from './recurrence';
 
@@ -113,6 +127,8 @@ export function EventDialog({
   // An event made from an invitation by mail: where it stands, and the answer that can change it.
   const [answered, setAnswered] = useState<InviteState | undefined>(undefined);
   const inviteState = item.source === 'mail' ? (answered ?? normalizeInviteState(item.inviteState) ?? 'invited') : undefined;
+  // A TeamUp meeting: this person's answer and everybody's, changed here at once when they answer.
+  const [rsvp, setRsvp] = useState<{ answer?: MeetingAnswer; going?: MeetingGoing }>({ answer: item.rsvp, going: item.going });
 
   // The organizer is named on their own line.
   const invited = (item.inviteeIds ?? []).filter((id) => id !== item.organizerId);
@@ -184,6 +200,17 @@ export function EventDialog({
     .filter(Boolean)
     .join('. ');
   const canRemove = ownBlock || canChangeMeeting;
+  const going = item.source === 'meeting' ? goingText(rsvp.going) : '';
+  const badges = item.source === 'meeting' || item.source === 'call' ? meetingBadges(item) : [];
+  // Invited, not organizing, and the meeting still to come or on.
+  const mayAnswer =
+    own &&
+    item.source === 'meeting' &&
+    !!item.callId &&
+    !!user &&
+    item.organizerId !== user.id &&
+    (item.status === 'scheduled' || item.status === 'active' || stillOn) &&
+    !missed;
   const more = hasLog || canRemove || (!!notesLink && !!target);
 
   return (
@@ -242,7 +269,10 @@ export function EventDialog({
                     />
                   ))}
                 </span>
-                <span className="min-w-0 break-anywhere">{whoLine}</span>
+                <span className="min-w-0 break-anywhere">
+                  {whoLine}
+                  {going && <span data-testid="event-going"> · {going}</span>}
+                </span>
                 <span className="sr-only">{whoTitle}</span>
               </p>
             )}
@@ -268,6 +298,15 @@ export function EventDialog({
                   </span>
                 </>
               )}
+              {badges.map((b) => (
+                <span key={b} className="contents">
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-medium text-tile-violet" data-testid="event-notes-badge">
+                    <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                    {b}
+                  </span>
+                </span>
+              ))}
             </p>
             {inviteState && (
               <p className="flex items-center gap-2 text-foreground">
@@ -311,6 +350,13 @@ export function EventDialog({
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 {item.source === 'mail' ? 'Open the link' : 'Open in Google Calendar'}
               </a>
+            )}
+            {mayAnswer && (
+              <MeetingAnswerButtons
+                callId={item.callId!}
+                answer={rsvp.answer}
+                onAnswered={(answer, going) => setRsvp({ answer, going })}
+              />
             )}
             {inviteState && own && item.inviteId && inviteState !== 'cancelled' && (
               <AnswerButtons inviteId={item.inviteId} state={inviteState} onState={setAnswered} />

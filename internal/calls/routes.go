@@ -35,6 +35,8 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/calls/:id/ring", h.RingInto)
 	rg.DELETE("/calls/:id/ring/:userId", h.CancelRing)
 	rg.POST("/calls/:id/mute/:userId", h.MuteParticipant)
+	rg.POST("/calls/:id/mute-everyone", h.muteEveryone)
+	rg.POST("/calls/:id/reactions", h.react)
 	rg.PUT("/calls/:id/hand", h.putHand)
 	rg.PUT("/calls/:id/video-paused", h.putVideoPaused)
 	rg.PUT("/calls/:id/title", h.renameCall)
@@ -141,6 +143,13 @@ func (h *Handler) ListCalls(c *gin.Context) {
 	if err := h.service.markRecorded(c.Request.Context(), orgID, viewerID, isAdmin(c), calls); err != nil {
 		httpx.Error(c, err, "failed to list calls")
 		return
+	}
+	readAll, readOwn := user.Can(auth.PermNotesReadAll), user.Can(auth.PermNotesReadOwn)
+	if readAll || readOwn {
+		if err := h.service.markNotesReady(c.Request.Context(), orgID, viewerID, readAll, calls); err != nil {
+			httpx.Error(c, err, "failed to list calls")
+			return
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"calls": calls})
 }

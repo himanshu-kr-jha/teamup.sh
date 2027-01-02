@@ -956,6 +956,29 @@ func (s *Service) NotesFor(ctx context.Context, orgID, callID, userID uuid.UUID,
 	return &n, nil
 }
 
+// LiveNotesFor is NotesFor for the Notes tab in a call: a call of this
+// organization that the reader may read the notes of, with none taken yet, is
+// status "none" with nothing in it rather than ErrNoNotes.
+func (s *Service) LiveNotesFor(ctx context.Context, orgID, callID, userID uuid.UUID, isAdmin bool) (*Notes, error) {
+	n, err := s.NotesFor(ctx, orgID, callID, userID, isAdmin)
+	if !errors.Is(err, ErrNoNotes) {
+		return n, err
+	}
+	var inOrg bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1 AND org_id = $2)`, callID, orgID).Scan(&inOrg); err != nil {
+		return nil, fmt.Errorf("find call: %w", err)
+	}
+	if !inOrg {
+		return nil, ErrNoNotes
+	}
+	if ok, err := s.mayRead(ctx, callID, userID, isAdmin); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, ErrNoNotes
+	}
+	return &Notes{Status: "none", Transcript: []Segment{}, Pauses: []Pause{}}, nil
+}
+
 // sttPause is the first wait before asking speech to text again about a clip
 // it was too busy for; each later wait is twice as long, with some randomness
 // so the meetings that were turned away together do not come back together.

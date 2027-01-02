@@ -52,6 +52,20 @@ type fakeMedia struct {
 	// silent is who is in a room, as present is keyed, with no camera,
 	// microphone or screen on. Everybody else present is publishing.
 	silent map[string]bool
+	// muted is every microphone the server muted, as room/identity;
+	// muteRefused is who the media server will not mute, keyed the same way.
+	muted       []string
+	muteRefused map[string]bool
+}
+
+func (f *fakeMedia) MuteMicrophone(_ context.Context, room, identity string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.muteRefused[room+"/"+identity] {
+		return errors.New("livekit refused")
+	}
+	f.muted = append(f.muted, room+"/"+identity)
+	return nil
 }
 
 func (f *fakeMedia) Attributes(_ context.Context, room, identity string) (map[string]string, bool, error) {

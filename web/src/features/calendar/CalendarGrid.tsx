@@ -16,6 +16,7 @@ import {
   layoutDay,
   overrunMinutes,
   shortRange,
+  goingText,
   weekNowLine,
   segmentsForDay,
   slotFromOffset,
@@ -485,7 +486,7 @@ function EventBlock({
         roomy && cn('rounded-[10px] px-2.5 text-small leading-[14px]', length >= 45 ? 'py-1.5' : 'py-px'),
         chosen && 'ring-2 ring-primary ring-offset-0',
         finished && !chosen && 'opacity-70',
-        inviteState === 'declined' && 'opacity-60'
+        (inviteState === 'declined' || item.rsvp === 'no') && 'opacity-60'
       )}
     >
       <Overrun segment={segment} />
@@ -518,6 +519,7 @@ function EventBlock({
         <span className="relative block w-full truncate tabular-nums">
           {length >= 45 || roomy ? shortRange(item.startsAt, item.endsAt) : format(new Date(item.startsAt), 'h:mm')}
           {overrunMinutes(item) > 0 ? `, extended ${durationLabel(overrunMinutes(item))}` : ''}
+          {length >= 45 && goingText(item.going) ? ` · ${goingText(item.going)}` : ''}
         </span>
       )}
     </Button>
