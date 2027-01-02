@@ -474,7 +474,7 @@ export function MessageBubble({
         <span className="flex" aria-hidden="true">
           {message.repliers!.slice(0, 3).map((p, i) => (
             <span key={p.id} data-replier={p.id} title={p.name} className={cn('rounded-full ring-2 ring-background', i > 0 && '-ml-1.5')}>
-              <PersonAvatar userId={p.id} name={p.name} src={p.avatar} className="size-[18px]" fallbackClassName="bg-primary-subtle text-transparent" decorative />
+              <PersonAvatar userId={p.id} name={p.name} src={p.avatar} className="size-[18px]" fallbackClassName="bg-primary/35 text-transparent" decorative />
             </span>
           ))}
         </span>

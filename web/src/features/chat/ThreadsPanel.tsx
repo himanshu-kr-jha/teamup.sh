@@ -160,7 +160,7 @@ function ThreadRow({ thread: t, onOpen }: { thread: ThreadSummary; onOpen: (root
                   name={p.name}
                   src={p.avatar}
                   className="size-[18px]"
-                  fallbackClassName="bg-primary-subtle text-transparent"
+                  fallbackClassName="bg-primary/35 text-transparent"
                   decorative
                 />
               </span>

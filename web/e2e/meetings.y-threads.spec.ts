@@ -142,6 +142,10 @@ test.describe('threads and mentions', () => {
     await expect(page.getByRole('main').getByText('and the timeline too')).toBeVisible();
     await page.locator(`[data-conversation="${other.id}"]`).click();
     await expect(row.locator('[data-mention-count]')).toHaveText('1');
+    // The server agrees once the read marker, which is sent a moment later, lands.
+    await expect
+      .poll(async () => (await patApi.get<{ channels: Array<{ id: string; mentionCount: number }> }>('/channels')).channels.find((c) => c.id === id)?.mentionCount)
+      .toBe(1);
     await page.reload();
     await expect(page.locator(`[data-conversation="${id}"] [data-mention-count]`)).toHaveText('1');
 
@@ -152,6 +156,8 @@ test.describe('threads and mentions', () => {
     await expect
       .poll(async () => (await patApi.get<{ channels: Array<{ id: string; mentionCount: number }> }>('/channels')).channels.find((c) => c.id === id)?.mentionCount)
       .toBe(0);
+    // A laptop hides the list beside an open thread; closing it brings it back.
+    await page.getByRole('button', { name: 'Close thread' }).click();
     await page.locator(`[data-conversation="${other.id}"]`).click();
     await expect(page.locator(`[data-conversation="${id}"] [data-mention-count]`)).toHaveCount(0);
 

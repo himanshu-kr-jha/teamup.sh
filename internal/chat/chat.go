@@ -193,14 +193,6 @@ func nullableUser(id uuid.UUID) *uuid.UUID {
 	return &id
 }
 
-func lowerAll(in []string) []string {
-	out := make([]string, len(in))
-	for i, s := range in {
-		out[i] = strings.ToLower(s)
-	}
-	return out
-}
-
 // JSON tags matter here: these structs are serialised straight onto the wire
 // and the frontend reads camelCase.
 type Message struct {
