@@ -167,3 +167,7 @@ func readDisk(path string) (total, free uint64, err error) {
 	bsize := uint64(st.Bsize) //nolint:gosec // block size is never negative
 	return st.Blocks * bsize, st.Bavail * bsize, nil
 }
+
+// DiskUsage is the size of the file system holding path and the space still
+// free on it, for the weekly health check.
+func DiskUsage(path string) (total, free uint64, err error) { return readDisk(path) }

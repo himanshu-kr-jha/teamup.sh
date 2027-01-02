@@ -77,6 +77,7 @@ const TILES: Record<string, string> = {
   'organization:integrations': 'bg-tile-indigo',
   'organization:feeds': 'bg-tile-indigo',
   'organization:api-keys': 'bg-tile-ink',
+  'organization:health': 'bg-tile-red',
   'organization:system': 'bg-tile-pine',
 };
 

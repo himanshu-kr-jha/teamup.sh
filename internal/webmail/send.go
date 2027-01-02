@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/health/tally"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -125,6 +126,8 @@ func (s *Service) SendDraft(ctx context.Context, orgID, userID, boxID uuid.UUID,
 	ctx = context.WithoutCancel(ctx)
 	sent, err := s.submit(ctx, w, d, from, to, cc, bcc, identity.ID, now)
 	if err != nil {
+		// Counted for the weekly health check (internal/health).
+		tally.Count(ctx, s.db, orgID, tally.Mail)
 		var refused *refusedSend
 		if errors.As(err, &refused) {
 			if _, derr := s.db.Exec(ctx, `DELETE FROM mail_sends WHERE ctid = $1::tid AND mailbox_id = $2`, place, w.opened.ID); derr != nil {

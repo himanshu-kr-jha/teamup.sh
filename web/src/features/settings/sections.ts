@@ -6,6 +6,7 @@ import {
   CalendarDays,
   FolderGit2,
   HardDrive,
+  HeartPulse,
   Image,
   KeyRound,
   Mail,
@@ -125,7 +126,10 @@ export function settingsGroups(may: SettingsAccess): SettingsGroup[] {
     },
     {
       label: '',
-      items: [...org(may.settings, 'system', 'System health', Activity, 'How the server is doing.')],
+      items: [
+        ...org(may.settings, 'health', 'Health check', HeartPulse, 'What needs attention this week, emailed to administrators.'),
+        ...org(may.settings, 'system', 'System health', Activity, 'How the server is doing.'),
+      ],
     },
   ];
   return groups.filter((g) => g.items.length > 0);

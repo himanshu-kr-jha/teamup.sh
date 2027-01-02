@@ -85,7 +85,13 @@ type Service struct {
 	// noreply, when set, says how an organization that switched on TeamUp
 	// Mail's noreply@ sends its own messages through the mail engine.
 	noreply NoreplySource
+	// failed, when set, hears of every message that could not be sent, so the
+	// weekly health check can count them.
+	failed func(ctx context.Context, orgID uuid.UUID)
 }
+
+// SetFailures says who to tell when a message could not be sent.
+func (s *Service) SetFailures(f func(ctx context.Context, orgID uuid.UUID)) { s.failed = f }
 
 // EngineSender is how one organization's own messages reach the mail
 // engine (TeamUp Mail, internal/mailsetup): its submission port over TLS,
@@ -196,6 +202,14 @@ type Calendar struct {
 // otherwise (and whenever the engine cannot take it) through the setup
 // wizard's mail server.
 func (s *Service) Send(ctx context.Context, orgID uuid.UUID, msg Message) error {
+	err := s.send(ctx, orgID, msg)
+	if err != nil && !errors.Is(err, ErrNotConfigured) && s.failed != nil {
+		s.failed(ctx, orgID)
+	}
+	return err
+}
+
+func (s *Service) send(ctx context.Context, orgID uuid.UUID, msg Message) error {
 	var settings Settings
 	wizard := s.config.GetConfigInto(ctx, orgID, "smtp", &settings) == nil && settings.configured()
 	if s.noreply != nil {

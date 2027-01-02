@@ -44,7 +44,7 @@ describe('the Settings and Organization list', () => {
       ['Work', ['Projects', 'Leave and holidays', 'Calls', 'Meeting notes']],
       ['Workspace', ['Appearance and logo', 'Email', 'Storage for everyone', 'Mail for everyone']],
       ['Developers', ['Integrations', 'Feeds', 'API keys for everyone']],
-      ['', ['System health']],
+      ['', ['Health check', 'System health']],
     ]);
   });
 
