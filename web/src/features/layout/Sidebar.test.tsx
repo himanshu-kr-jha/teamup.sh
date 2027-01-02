@@ -29,6 +29,7 @@ vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => state.bra
 // The pieces with a life of their own are stood in for: each has its own tests.
 vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input role="combobox" aria-label="Search people, groups, messages, files and tasks" /> }));
 vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
+vi.mock('@/features/saved/PinnedSection', () => ({ PinnedSection: () => <section aria-label="Pinned">Pinned</section> }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">Your account</button> }));
 
 import { Sidebar } from './Sidebar';
@@ -150,6 +151,18 @@ describe('what is new in each place', () => {
     expect(badge.textContent).toBe('99+');
     expect(badge.className).toContain('bg-destructive');
     expect(link('Activity').textContent).toContain('120 unread notifications');
+  });
+
+  it('has Pinned under the places when open, and not when collapsed to icons, as drawn', async () => {
+    await render('/chat');
+    const pinned = host!.querySelector('nav[aria-label="Main"] section[aria-label="Pinned"]');
+    expect(pinned).not.toBeNull();
+    expect(pinned!.previousElementSibling?.textContent).toContain('Drive');
+    act(() => root?.unmount());
+    host?.remove();
+    useUIStore.setState({ sidebarOpen: false });
+    await render('/chat');
+    expect(host!.querySelector('section[aria-label="Pinned"]')).toBeNull();
   });
 
   it('keeps Activity a red dot when collapsed to icons', async () => {

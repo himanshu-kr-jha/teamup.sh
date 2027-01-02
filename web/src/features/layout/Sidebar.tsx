@@ -18,6 +18,7 @@ import { AccountMenu } from './AccountMenu';
 import { MovedNotice } from './MovedNotice';
 import { useIsWide } from './useIsWide';
 import { useCallOnNow } from './useCallOnNow';
+import { PinnedSection } from '@/features/saved/PinnedSection';
 
 /** The sidebar's width open, as drawn (232 px); the page starts after it. */
 export const SIDEBAR_WIDTH = 'w-[14.5rem]';
@@ -234,6 +235,8 @@ export function Sidebar() {
             </Link>
           );
         })}
+        {/* The person's own pins under the places, as drawn; collapsed to icons there is no room for them. */}
+        {sidebarOpen && <PinnedSection />}
       </nav>
 
       <div className={cn('flex flex-col gap-1 pt-2', collapsed && 'items-center')}>
