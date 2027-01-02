@@ -69,3 +69,27 @@ test('the tab names the page, and says plain TeamUp again once signed out', asyn
   await expect(page).toHaveURL(/\/login/);
   await expect(page).toHaveTitle('TeamUp');
 });
+
+test('focus view with a conversation open: no sidebar or list, the note clear of the message box, and the list back on asking', async ({ as }) => {
+  const { page } = await as('owner', { width: 1280, height: 800 });
+  await page.goto('/chat');
+  await page.getByText('e2e-room', { exact: true }).first().click();
+  const box = page.getByRole('textbox', { name: /Message/ }).first();
+  await expect(box).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+.');
+  await expect(page.getByRole('complementary', { name: 'Main navigation' })).toHaveCount(0);
+  const list = page.getByRole('navigation', { name: 'Conversations' });
+  await expect(list).toBeHidden();
+  const note = page.getByRole('status').filter({ hasText: 'Focus view' });
+  await expect(note).toBeVisible();
+  // As drawn, the conversation is a column in the middle; once the note steps aside to its edge it covers none of it.
+  const form = box.locator('xpath=ancestor::form[1]');
+  await expect(note.getByText(/to jump to another conversation/)).toBeHidden({ timeout: 8_000 });
+  const [n, f] = [await note.boundingBox(), await form.boundingBox()];
+  expect(f!.x, JSON.stringify(f)).toBeGreaterThan(150);
+  expect(n!.x + n!.width, JSON.stringify({ n, f })).toBeLessThanOrEqual(f!.x);
+  await page.getByRole('button', { name: /^Show conversations/ }).click();
+  await expect(list).toBeVisible();
+  await page.getByRole('button', { name: /^Show sidebar/ }).click();
+  await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeVisible();
+});

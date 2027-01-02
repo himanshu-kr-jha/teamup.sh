@@ -102,6 +102,7 @@ export function ChatPage() {
   const queryClient = useQueryClient();
   const { activeChannelId, setActiveChannelId } = useUIStore();
   // Focus view hides the conversations too, until its header button brings them back.
+  const focusView = useUIStore((s) => s.focusView);
   const listHidden = useUIStore((s) => s.focusView && !s.focusListShown);
   const params = useParams<{ channelId?: string }>();
   // A message found by search, or linked to: /chat/:channelId?message=<id>.
@@ -1538,7 +1539,12 @@ export function ChatPage() {
           <div
             ref={scrollRef}
             // Room under the last message for the button that goes back to the newest.
-            className={cn('flex-1 overflow-y-auto px-4 pb-2 pt-0', reading && 'pb-16')}
+            className={cn(
+              'flex-1 overflow-y-auto px-4 pb-2 pt-0',
+              reading && 'pb-16',
+              // Focus view draws the conversation as a column in the middle, its scrollbar still at the edge.
+              focusView && 'lg:px-[max(1rem,calc((100%-51.25rem)/2))]'
+            )}
             // The reader taking over from the scroll that put a found message in the middle.
             // Reaching for more at the very end of a stretch of the past asks for the next day,
             // though a list already at its end has nothing left to scroll, so no scroll event says so.
@@ -1763,7 +1769,15 @@ export function ChatPage() {
           ) : (
           <>
           {/* The message box: one box for words, files and voice, with its tools under the words. */}
-          <form onSubmit={handleSend} className={cn('relative shrink-0', narrowComposer ? 'border-t border-border px-2 pb-2 pt-2' : 'px-4 pb-1')}>
+          <form
+            onSubmit={handleSend}
+            className={cn(
+              'relative shrink-0',
+              narrowComposer ? 'border-t border-border px-2 pb-2 pt-2' : 'px-4 pb-1',
+              // In focus view the message box is as wide as the column above it, as drawn.
+              focusView && 'lg:mx-auto lg:w-full lg:max-w-[53.25rem]'
+            )}
+          >
             <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-6" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
             {uploadRefusal && (
