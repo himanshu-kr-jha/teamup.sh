@@ -412,3 +412,38 @@ func TestACallShowsTheUpdatesPostedForItsDay(t *testing.T) {
 		t.Errorf("the posted updates by day, got %d %s", w.Code, w.Body.String())
 	}
 }
+
+// A server that claimed a draft and stopped before writing it does not leave
+// the person without one: another server takes the claim over after a while,
+// and never while it is fresh.
+func TestADraftAServerClaimedAndNeverWroteIsTakenOver(t *testing.T) {
+	e := newLK(t)
+	ctx := context.Background()
+	s := e.standupScene(t)
+	claim := func(age string) {
+		e.exec(t, `DELETE FROM standup_updates`)
+		e.exec(t, `INSERT INTO standup_updates (org_id, standing_meeting_id, occurrence_date, user_id, state, since, updated_at)
+			VALUES ($1, $2, '2026-03-03', $3, 'drafting', now(), now() - $4::interval)`, e.org.ID, s.meeting.ID, s.ann, age)
+	}
+	state := func() string {
+		var st string
+		if err := e.pool.QueryRow(ctx, `SELECT state FROM standup_updates WHERE user_id = $1`, s.ann).Scan(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	claim("1 minute")
+	if _, err := e.svc.SweepStandupDrafts(ctx, s.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != "drafting" {
+		t.Errorf("a fresh claim is left to the server that has it, got %s", got)
+	}
+	claim("11 minutes")
+	if _, err := e.svc.SweepStandupDrafts(ctx, s.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != "draft" {
+		t.Errorf("a stale claim is taken over and the draft written, got %s", got)
+	}
+}

@@ -673,10 +673,32 @@ func (s *Service) draftStandup(ctx context.Context, orgID uuid.UUID, m *Standing
 	if err != nil {
 		return 0, err
 	}
+	// Whoever already has a row for the day is drafted, posted or skipped, or
+	// being drafted by another server: every sweep in the half hour before the
+	// call passes over them with one query.
+	rows, err := s.db.Query(ctx, `
+		SELECT user_id FROM standup_updates
+		WHERE standing_meeting_id = $1 AND occurrence_date = $2::date
+		  AND NOT (state = 'drafting' AND updated_at < NOW() - interval '10 minutes')
+	`, m.ID, date)
+	if err != nil {
+		return 0, fmt.Errorf("read the day's drafts: %w", err)
+	}
+	had, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return 0, fmt.Errorf("read the day's drafts: %w", err)
+	}
+	done := make(map[uuid.UUID]bool, len(had))
+	for _, id := range had {
+		done[id] = true
+	}
 	written := 0
 	for _, p := range people {
 		if ctx.Err() != nil {
 			return written, ctx.Err()
+		}
+		if done[p.UserID] {
+			continue
 		}
 		if _, away := book.On(p.UserID, date, start.In(loc)); away {
 			continue
