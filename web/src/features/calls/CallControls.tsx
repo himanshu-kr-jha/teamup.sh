@@ -144,7 +144,7 @@ function WithDeviceMenu({ source, kind, label, menu }: { source: ToggleSource; k
       data-testid={`device-pill-${kind}`}
     >
       <ToggleView source={source} state={state} className="rounded-r-none bg-transparent hover:bg-foreground/10 dark:hover:bg-foreground/10" />
-      <span className="h-6 w-px bg-current opacity-20" aria-hidden="true" />
+      <span className="h-full w-px bg-current opacity-20" aria-hidden="true" />
       {menu ?? (
         <MediaDeviceMenu kind={kind} aria-label={label} title={label} className={DEVICE_MENU_CLASS}>
           <ChevronUp aria-hidden="true" />
@@ -162,16 +162,17 @@ function WithDeviceMenu({ source, kind, label, menu }: { source: ToggleSource; k
  * hand and whatever the caller adds; the rest (which device, background,
  * sharing, recording) is under More, in a sheet (PhoneMoreControls).
  */
-export function CallControls({ children, more }: { children?: ReactNode; more?: ReactNode }) {
+export function CallControls({ children, more, last }: { children?: ReactNode; more?: ReactNode; last?: ReactNode }) {
   const [shareable] = useState(canShareScreen);
   const phone = useMediaQuery(PHONE);
   if (phone) {
+    // Five in a row on a phone, as PhoneCall draws it: the microphone, the
+    // camera, your hand, More and Leave. The chat and the rest are under More.
     return (
       <>
         <Toggle source={Track.Source.Microphone} />
         <Toggle source={Track.Source.Camera} />
         <HandButton />
-        {children}
         <PhoneMoreControls>
           <MoreItem label="Microphone">
             <MicrophoneMenu label="Choose a microphone" className={SHEET_MENU_CLASS} icon={<Settings2 aria-hidden="true" />} />
@@ -204,11 +205,12 @@ export function CallControls({ children, more }: { children?: ReactNode; more?: 
         menu={<MicrophoneMenu label="Choose a microphone" className={DEVICE_MENU_CLASS} />}
       />
       <WithDeviceMenu source={Track.Source.Camera} kind="videoinput" label="Choose a camera" />
-      <BackgroundPicker />
+      {/* In the boards' order: share, hand, background, then the rest and More. */}
       {shareable && <Toggle source={Track.Source.ScreenShare} />}
       <HandButton />
+      <BackgroundPicker />
       {children}
-      {more}
+      {last}
     </>
   );
 }

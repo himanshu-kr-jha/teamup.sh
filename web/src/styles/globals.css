@@ -36,6 +36,66 @@
   }
 }
 
+@layer base {
+  /*
+   * A call is drawn in its own dark, whatever the app's theme (the Call boards):
+   * a blue-black room, cooler than the app's dark, with Pine for whoever talks.
+   * Everything the call opens carries the class too (menus, sheets, dialogs),
+   * so a white sheet never slides over the dark call.
+   */
+  .call-surface {
+    color-scheme: dark;
+    --background: 233 18% 9%;
+    --foreground: 228 22% 95%;
+    --card: 230 18% 13%;
+    --card-foreground: 228 22% 95%;
+    --popover: 230 23% 15%;
+    --popover-foreground: 228 22% 95%;
+    --primary: 170 83% 25%;
+    --primary-foreground: 0 0% 100%;
+    --primary-subtle: 170 84% 19%;
+    --primary-subtle-foreground: 167 55% 80%;
+    --secondary: 229 16% 20%;
+    --secondary-foreground: 228 22% 95%;
+    --muted: 229 22% 15%;
+    --muted-foreground: 227 15% 70%;
+    --accent: 228 16% 25%;
+    --accent-foreground: 228 22% 95%;
+    --destructive: 4 77% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-subtle: 3 47% 20%;
+    --destructive-subtle-foreground: 5 100% 79%;
+    --warning-subtle: 42 81% 13%;
+    --warning-subtle-foreground: 41 86% 67%;
+    --border: 229 16% 20%;
+    --input: 230 17% 27%;
+    --ring: 167 55% 53%;
+    /* A tile, a raised card in the side panel, and the recording mark. */
+    --call-tile: 229 22% 15%;
+    --call-raised: 228 21% 19%;
+    --call-tab: 231 18% 22%;
+    --call-rec: 3 45% 16%;
+    --call-rec-foreground: 5 100% 75%;
+    --call-dot: 4 100% 65%;
+    --call-waiting: 38 100% 56%;
+    --call-ink: 233 18% 9%;
+    --call-icon: 228 16% 82%;
+    --call-hover: 228 16% 18%;
+    --call-soft: 229 24% 91%;
+    --call-time: 227 13% 65%;
+    --call-chip: 228 23% 5%;
+    /* The soft colours a face without a picture is drawn in. */
+    --call-tint-0: 239 100% 89%;
+    --call-tint-1: 24 100% 85%;
+    --call-tint-2: 150 46% 83%;
+    --call-tint-3: 218 70% 89%;
+    --call-tint-4: 254 69% 93%;
+    --call-tint-5: 205 100% 89%;
+    --call-tint-6: 330 65% 90%;
+    --call-tint-7: 80 58% 86%;
+  }
+}
+
 @layer utilities {
   /*
    * As tall as the screen actually is.

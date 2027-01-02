@@ -84,14 +84,14 @@ describe('a raised hand on a tile', () => {
     lowerAll: () => undefined,
   };
 
-  it('says "Hand 1st" on a big tile, and only the number on a small one', () => {
+  it('says "Hand raised · 1st" on a big tile, and only the number on a small one', () => {
     const big = render(
       <HandsContext.Provider value={hands as never}>
         <HandBadge identity="alice" small={false} />
       </HandsContext.Provider>
     );
     const badge = big.querySelector('[data-testid="hand-badge"]') as HTMLElement;
-    expect(badge.textContent).toBe('Hand 1st');
+    expect(badge.textContent).toBe('Hand raised \u00b7 1st');
     expect(badge.getAttribute('aria-label')).toBe('Hand raised, 1st in line');
     expect(badge.className).toMatch(/\bbg-warning-subtle\b/);
     act(() => root?.unmount());
@@ -106,10 +106,10 @@ describe('a raised hand on a tile', () => {
   });
 });
 
-/** Pretends the window is a phone (below 640 px) or wider, for useMediaQuery. */
+/** Pretends the window is narrower than a laptop (below 1024 px) or wider, for useMediaQuery. */
 function windowWidth(phone: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('max-width: 639px') ? phone : !phone,
+    matches: query.includes('max-width: 1023px') || query.includes('max-width: 639px') ? phone : !phone,
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -138,7 +138,7 @@ describe('where the raised hands go', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('at the left of the control bar on a tablet or laptop, and not above the people', () => {
+  it('at the left of the control bar on a laptop, and not above the people', () => {
     windowWidth(false);
     const host = render(both);
     const bar = host.querySelector('[role="group"]') as HTMLElement;
@@ -149,7 +149,7 @@ describe('where the raised hands go', () => {
     expect(chip.className.split(' ')).not.toContain('dark:hover:bg-accent');
   });
 
-  it('in a row of its own above the people on a phone, where the bar has no room', () => {
+  it('in a row of its own above the people on a phone or tablet, so the bar never moves when a hand goes up', () => {
     windowWidth(true);
     const host = render(both);
     const bar = host.querySelector('[role="group"]') as HTMLElement;

@@ -15,7 +15,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
 import { Button } from '@teamup/ui/button';
-import { controlClass } from './controlLook';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import {
   LOOKS,
   applyCameraEffects,
@@ -238,7 +238,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
           'w-[18.5rem] overflow-y-auto p-2',
           // Over the preview it may open downwards, into whatever room is left below.
           variant === 'call'
-            ? 'max-h-[min(40rem,calc(100dvh-6rem))]'
+            ? cn(CALL_SURFACE, 'max-h-[min(40rem,calc(100dvh-6rem))]')
             : 'max-h-[min(40rem,calc(var(--radix-dropdown-menu-content-available-height)-0.5rem))]'
         )}
         aria-label="Background effects"

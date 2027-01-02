@@ -87,19 +87,19 @@ export function useAddedRings(callId: string): AddedRings {
 }
 
 /** The button in the call's title bar that opens the dialog. */
-export function AddPeopleButton({ rings }: { rings: AddedRings }) {
+export function AddPeopleButton({ rings, className }: { rings: AddedRings; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button
         variant="ghost"
         size="icon"
-        className="h-7 w-7"
+        className={className ?? 'h-7 w-7'}
         aria-label="Add people"
         title="Add people from your organization"
         onClick={() => setOpen(true)}
       >
-        <UserPlus className="h-4 w-4" />
+        <UserPlus className={className ? undefined : 'h-4 w-4'} />
       </Button>
       <AddPeopleDialog open={open} onOpenChange={setOpen} rings={rings} />
     </>
@@ -107,7 +107,7 @@ export function AddPeopleButton({ rings }: { rings: AddedRings }) {
 }
 
 /** Choosing colleagues to ring into the call. Whoever is here, or already being rung, is not offered. */
-function AddPeopleDialog({ open, onOpenChange, rings }: { open: boolean; onOpenChange: (open: boolean) => void; rings: AddedRings }) {
+export function AddPeopleDialog({ open, onOpenChange, rings }: { open: boolean; onOpenChange: (open: boolean) => void; rings: AddedRings }) {
   const room = useRoomContext();
   const remote = useRemoteParticipants();
   const [chosen, setChosen] = useState<string[]>([]);

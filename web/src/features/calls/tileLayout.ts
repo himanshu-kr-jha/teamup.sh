@@ -9,6 +9,9 @@ export const MAX_TILES_PER_PAGE = 16;
 /** The corner window has room for this many and no room for paging controls. */
 export const MAX_TILES_COMPACT = 4;
 
+/** A phone holds six people a page, two across, and the rest are a swipe away (PhoneCallGrid). */
+export const MAX_TILES_PHONE = 6;
+
 const ASPECT = 16 / 9;
 
 export interface Grid {

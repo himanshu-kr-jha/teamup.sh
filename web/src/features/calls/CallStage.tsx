@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { useQuery } from '@tanstack/react-query';
 import {
   ConnectionQualityIndicator,
+  useConnectionQualityIndicator,
   TrackRefContext,
   VideoTrack,
   isTrackReference,
@@ -10,7 +11,7 @@ import {
   useSpeakingParticipants,
   useTracks,
 } from '@livekit/components-react';
-import { Track } from 'livekit-client';
+import { ConnectionQuality, Track, type Participant } from 'livekit-client';
 import type { TrackReferenceOrPlaceholder } from '@livekit/components-react';
 import { ChevronLeft, ChevronRight, LoaderCircle, MicOff, MonitorUp, NotebookPen, Pin, PinOff, UserX } from 'lucide-react';
 import { useStartingBackground } from './background';
@@ -19,7 +20,7 @@ import { HandBadge, HandsStrip } from './Hands';
 import { SpeakingBars } from './SpeakingBars';
 import { PresentingCard } from './PresentingCard';
 import { Button, IconButton } from '@teamup/ui/button';
-import { NAME_CHIP, tileFrameClass } from './controlLook';
+import { NAME_CHIP, avatarTint, tileFrameClass } from './controlLook';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
@@ -471,21 +472,24 @@ function ParticipantPanel({
               <span
                 className={cn(
                   'flex items-center justify-center rounded-full bg-primary-subtle font-semibold text-primary-subtle-foreground',
-                  compact ? cn(SMALL_PICTURE, SMALL_INITIALS) : 'h-20 w-20 text-2xl'
+                  compact ? cn(SMALL_PICTURE, SMALL_INITIALS) : 'h-[88px] w-[88px] text-title'
                 )}
               >
                 <NotebookPen className={compact ? 'h-1/2 w-1/2' : 'h-9 w-9'} aria-label="Notes" />
               </span>
             ) : (
-              <PersonAvatar
+<span className="contents" style={{ '--tint': avatarTint(nameOf(track)) } as React.CSSProperties}>
+                            <PersonAvatar
                 // A member's identity is their id, and the device they are in from;
                 // a guest has none to look up.
                 userId={guest ? null : person}
                 // Initials from the name, not from "Alice Archer (laptop)".
                 name={nameOf(track)}
-                className={compact ? SMALL_PICTURE : 'h-20 w-20'}
-                fallbackClassName={cn('bg-primary-subtle font-semibold text-primary-subtle-foreground', compact ? SMALL_INITIALS : 'text-2xl')}
+                className={compact ? SMALL_PICTURE : 'h-[88px] w-[88px]'}
+                // A soft colour of their own with dark letters, as the boards draw a face.
+                fallbackClassName={cn('bg-[var(--tint)] font-semibold text-call-ink', compact ? SMALL_INITIALS : 'text-title')}
               />
+              </span>
             )}
             {startingBackground && (
               <p role="status" data-testid="starting-background" className="mt-2 flex items-center gap-1.5 px-2 text-center text-xs text-muted-foreground">
@@ -501,30 +505,33 @@ function ParticipantPanel({
 
         {/* The name, and whether they can be heard. Your own share's card says it already. */}
         {!ownShare && (
-        <div className={cn('absolute inset-x-0 bottom-0 flex items-end gap-1.5', compact ? 'p-1' : 'p-2')}>
+        <div className={cn('absolute inset-x-0 bottom-0 flex items-end gap-1.5', compact ? 'p-1' : 'p-3')}>
           <span className={cn(NAME_CHIP, compact && 'px-1.5 py-0.5')}>
-            {!presenting && !notes && (
-              <SpeakingBars participant={participant} speaking={speaking} muted={microphoneOff} size={compact ? 'sm' : 'md'} />
+            {!presenting && !notes && !microphoneOff && (
+              <SpeakingBars participant={participant} speaking={speaking} muted={false} size={compact ? 'sm' : 'md'} />
             )}
             {presenting && <MonitorUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <span className="truncate" title={fullCaption}>
               {caption}
               {jobTitle && <span className="font-normal text-muted-foreground"> · {jobTitle}</span>}
+              {/* Muted in words, as the boards say it, beside the name. */}
+              {!presenting && !notes && microphoneOff && (
+                <span className="font-normal text-muted-foreground" data-testid="tile-muted">
+                  {' \u00b7 muted'}
+                </span>
+              )}
             </span>
           </span>
           {/* A small tile keeps its width for the name. */}
-          {!compact && (
-            <span className="ml-auto shrink-0 rounded-md bg-background/80 p-1">
-              <ConnectionQualityIndicator participant={participant} />
-            </span>
-          )}
+          {/* Only a weak connection is worth a mark; a good one is the usual case. */}
+          {!compact && <WeakConnectionMark participant={participant} />}
         </div>
         )}
 
         {/* Controls, out of the way until wanted. A touch screen has no hover, so
             there they simply stay. */}
         {!compact && !notes && (
-          <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+          <div className="absolute left-3 top-3 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
             {onTogglePin && (
               <Button
                 size="icon-sm"
@@ -578,4 +585,15 @@ function trackKey(track: TrackReferenceOrPlaceholder) {
 
 function nameOf(track: TrackReferenceOrPlaceholder) {
   return track.participant.name || track.participant.identity;
+}
+
+/** The bars for a connection, on a tile only while it is poor or lost. */
+function WeakConnectionMark({ participant }: { participant: Participant }) {
+  const { quality } = useConnectionQualityIndicator({ participant });
+  if (quality !== ConnectionQuality.Poor && quality !== ConnectionQuality.Lost) return null;
+  return (
+    <span className="ml-auto shrink-0 rounded-lg bg-call-chip/70 p-1" data-testid="weak-connection">
+      <ConnectionQualityIndicator participant={participant} />
+    </span>
+  );
 }

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { create } from 'zustand';
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Check, DoorOpen, LoaderCircle, X } from 'lucide-react';
@@ -13,6 +14,7 @@ import { useWebSocket } from '@/features/websocket/WSProvider';
 import { useActiveCall } from './ActiveCallProvider';
 import { addPrompt, removePrompt, removePromptsForCall, type KnockPrompt } from './knock';
 import { callName } from './callTitle';
+import { CALL_SURFACE } from './controlLook';
 
 /**
  * Somebody who followed a link to a private call and is waiting at the door.
@@ -22,13 +24,30 @@ import { callName } from './callTitle';
  * call the frame reaches the organizer and invited people, who may not be in it
  * either (decision 32).
  */
+/**
+ * Who is at the door, shared with the call's People panel, which lists them
+ * under "Waiting to join" (the Call board).
+ */
+export const useKnockPrompts = create<{ prompts: KnockPrompt[]; set: (next: SetStateAction<KnockPrompt[]>) => void }>((set) => ({
+  prompts: [],
+  set: (next) => set((state) => ({ prompts: typeof next === 'function' ? next(state.prompts) : next })),
+}));
+
+/** The People panel is open over this call, so its knocks are answered there rather than over the call. */
+export const usePeoplePanelOpen = create<{ callId: string | null; setCallId: (callId: string | null) => void }>((set) => ({
+  callId: null,
+  setCallId: (callId) => set({ callId }),
+}));
+
 export function KnockCenter() {
   const { on, state } = useWebSocket();
   const { activeCall, watchedDoor } = useActiveCall();
   const { pathname } = useLocation();
   const { knock: chime } = useChime();
   const { notify } = useDesktopNotifications();
-  const [prompts, setPrompts] = useState<KnockPrompt[]>([]);
+  const prompts = useKnockPrompts((s) => s.prompts);
+  const setPrompts = useKnockPrompts((s) => s.set);
+  const panelFor = usePeoplePanelOpen((s) => s.callId);
   // Sounds once per request, however many ways it reaches this tab.
   const heard = useRef(new Set<string>());
 
@@ -49,7 +68,7 @@ export function KnockCenter() {
         });
       }
     },
-    [chime, notify]
+    [chime, notify, setPrompts]
   );
 
   useEffect(() => {
@@ -70,7 +89,7 @@ export function KnockCenter() {
       }),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [on, announce]);
+  }, [on, announce, setPrompts]);
 
   // A knock that came before you did, or while the socket was down, is still
   // waiting. Whoever is in the call is who it is waiting on, and so is a member who
@@ -100,12 +119,13 @@ export function KnockCenter() {
 
   const dismiss = useCallback((requestId: string) => {
     setPrompts((current) => removePrompt(current, requestId));
-  }, []);
-
-  if (prompts.length === 0) return null;
+  }, [setPrompts]);
 
   // Below the call's title bar when it fills the screen: leaving has to stay in reach.
   const overCall = !!activeCall && pathname === `/calls/${activeCall.callId}`;
+  // The People panel lists its own call's knocks; only other calls' come up here then.
+  const shown = prompts.filter((p) => !(overCall && panelFor === p.callId));
+  if (shown.length === 0) return null;
 
   return (
     // pointer-events-auto because an open dialog turns pointer events off on the
@@ -113,25 +133,111 @@ export function KnockCenter() {
     <div
       className={cn(
         'pointer-events-auto fixed left-1/2 z-[60] w-[min(26rem,calc(100vw-1rem))] -translate-x-1/2 space-y-2',
-        overCall ? 'top-12' : 'top-2'
+        overCall ? 'top-[72px] w-[min(26rem,calc(100vw-1.5rem))]' : 'top-2'
       )}
       aria-live="assertive"
     >
-      {prompts.slice(0, 3).map((prompt) => (
-        <PromptCard key={prompt.requestId} prompt={prompt} onDone={() => dismiss(prompt.requestId)} />
-      ))}
-      {prompts.length > 3 && (
+      {shown.slice(0, 3).map((prompt) =>
+        overCall && prompt.callId === activeCall?.callId ? (
+          <DoorBanner key={prompt.requestId} prompt={prompt} onDone={() => dismiss(prompt.requestId)} />
+        ) : (
+          <PromptCard key={prompt.requestId} prompt={prompt} onDone={() => dismiss(prompt.requestId)} />
+        )
+      )}
+      {shown.length > 3 && (
         <p className="rounded-md border border-border bg-card px-3 py-1.5 text-center text-xs text-muted-foreground shadow">
-          {prompts.length - 3} more waiting
+          {shown.length - 3} more waiting
         </p>
       )}
     </div>
   );
 }
 
-function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => void }) {
+/** Letting somebody in or turning them away, once, with what to say if it was answered already. */
+export function useAnswerKnock(prompt: KnockPrompt, onDone: () => void) {
   const toast = useToast();
   const [answering, setAnswering] = useState<'admit' | 'deny' | null>(null);
+  const answer = async (how: 'admit' | 'deny') => {
+    setAnswering(how);
+    try {
+      await (how === 'admit' ? callsApi.admit : callsApi.deny)(prompt.callId, prompt.requestId);
+      onDone();
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 409 || status === 403 || status === 404) {
+        toast.toast(`${prompt.userName} has already been answered.`);
+        onDone();
+      } else {
+        toast.error(apiErrorMessage(err, 'Could not answer. Try again.'));
+        setAnswering(null);
+      }
+    }
+  };
+  return { answering, answer };
+}
+
+/**
+ * Somebody at the door of the call you are looking at: one dark row under its
+ * title bar, "Ravi Verma wants to join", with Deny and Admit (the PhoneCall board).
+ */
+function DoorBanner({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => void }) {
+  const { answering, answer } = useAnswerKnock(prompt, onDone);
+  return (
+    <div
+      role="group"
+      aria-label={`${prompt.userName} asks to join`}
+      className={cn(CALL_SURFACE, 'flex items-center gap-2.5 rounded-[14px] bg-call-raised py-2.5 pl-3.5 pr-2.5 text-foreground shadow-dialog')}
+    >
+      <span className="min-w-0 flex-1 break-anywhere text-small">
+        <b className="font-semibold">{prompt.userName}</b> wants to join
+      </span>
+      <KnockAnswers name={prompt.userName} answering={answering} onAnswer={answer} size="lg" />
+    </div>
+  );
+}
+
+/** Deny and Admit as two square icon buttons, outlined and Pine (the Call boards). */
+export function KnockAnswers({
+  name,
+  answering,
+  onAnswer,
+  size,
+}: {
+  name: string;
+  answering: 'admit' | 'deny' | null;
+  onAnswer: (how: 'admit' | 'deny') => void;
+  size: 'sm' | 'lg';
+}) {
+  const box = size === 'lg' ? 'size-9 rounded-[10px]' : 'size-[30px] rounded-lg';
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        className={cn(box, 'shrink-0 border border-input p-0 text-call-soft hover:bg-accent [&_svg]:size-[18px]')}
+        disabled={!!answering}
+        aria-label={`Deny ${name}`}
+        title="Deny"
+        onClick={() => onAnswer('deny')}
+      >
+        {answering === 'deny' ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
+      </Button>
+      <Button
+        type="button"
+        className={cn(box, 'shrink-0 p-0 [&_svg]:size-[18px]')}
+        disabled={!!answering}
+        aria-label={`Admit ${name}`}
+        title="Admit"
+        onClick={() => onAnswer('admit')}
+      >
+        {answering === 'admit' ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+      </Button>
+    </>
+  );
+}
+
+function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => void }) {
+  const { answering, answer } = useAnswerKnock(prompt, onDone);
 
   const { data } = useQuery({
     queryKey: ['call', prompt.callId],
@@ -141,24 +247,6 @@ function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => voi
   });
   // What you call the call, from the server; quoted, as it may be "Call with Bob".
   const name = data ? callName(data, '') : '';
-
-  const answer = async (how: 'admit' | 'deny') => {
-    setAnswering(how);
-    try {
-      await (how === 'admit' ? callsApi.admit : callsApi.deny)(prompt.callId, prompt.requestId);
-      onDone();
-    } catch (err) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status === 409 || status === 403 || status === 404) {
-        // Answered already, or over; either way there is nothing left to do here.
-        toast.toast(`${prompt.userName} has already been answered.`);
-        onDone();
-      } else {
-        toast.error(apiErrorMessage(err, 'Could not answer. Try again.'));
-        setAnswering(null);
-      }
-    }
-  };
 
   return (
     <div role="group" aria-label={`${prompt.userName} asks to join`} className="rounded-lg border border-border bg-card p-3 text-card-foreground shadow-2xl">

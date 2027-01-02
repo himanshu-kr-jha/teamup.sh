@@ -27,8 +27,8 @@ const tile = (page: Page, id: string) => page.locator(`[data-testid="participant
 const bars = (page: Page, id: string) => tile(page, id).getByTestId('speaking-bars');
 const badge = (page: Page, id: string) => tile(page, id).getByTestId('hand-badge');
 
-/** A hand's place in the queue on its tile: "Hand 1st" on a big tile, "1" on a small one (round one, ticket 09). */
-const inLine = (n: number) => new RegExp(`^(?:${n}|Hand ${n}(?:st|nd|rd|th))$`);
+/** A hand's place in the queue on its tile: "Hand raised · 1st" on a big tile, "1" on a small one (the Call board). */
+const inLine = (n: number) => new RegExp(`^(?:${n}|Hand raised · ${n}(?:st|nd|rd|th))$`);
 const chip = (page: Page) => page.getByTestId('hands-chip');
 const notesBanner = (page: Page) => page.getByTestId('notes-banner');
 const mediaBanner = (page: Page) => page.getByTestId('media-error');

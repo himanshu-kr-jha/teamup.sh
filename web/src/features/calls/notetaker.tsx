@@ -242,7 +242,7 @@ export function NotesBanner({ asGuest = false, source }: { asGuest?: boolean; so
  * Pause, resume or start the notes, beside the other call controls. Anybody in
  * the call may, so anybody can stop being written down; everybody sees who did.
  */
-export function NotesButton({ callId, compact = false }: { callId: string; compact?: boolean }) {
+export function NotesButton({ callId, compact = false, inMore = false }: { callId: string; compact?: boolean; inMore?: boolean }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const source = memberNotes(callId);
@@ -291,7 +291,8 @@ export function NotesButton({ callId, compact = false }: { callId: string; compa
   );
   // On a phone the one under the call gives its room to the others: the title
   // bar has its own (compact).
-  return compact ? button : <span className="hidden sm:contents">{button}</span>;
+  // In More on a phone it is shown as it is; in the row, only on anything wider.
+  return compact || inMore ? button : <span className="hidden sm:contents">{button}</span>;
 }
 
 /** The "Take notes" switch where a call or meeting is made. Hidden where there is no note-taker. */

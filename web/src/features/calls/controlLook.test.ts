@@ -3,7 +3,7 @@ import { buttonVariants } from '@teamup/ui/button';
 import { cn } from '@teamup/ui/cn';
 import { DEVICE_MENU_CLASS, NAME_CHIP, controlClass, tileFrameClass } from './controlLook';
 
-// Round one, ticket 09: one control bar under the call. Every button in it is
+// Round one, ticket 09, now as the Call boards draw it: one control bar under the call. Every button in it is
 // the same round shape, big enough for a finger, and its colour says its state
 // together with its label and icon, never alone.
 
@@ -35,7 +35,7 @@ describe('a button in the call control bar', () => {
     const leave = controlClass('leave');
     expect(leave).toMatch(/\bbg-destructive\b/);
     expect(leave).toMatch(/\btext-destructive-foreground\b/);
-    expect(leave).toMatch(/\bw-16\b/);
+    expect(leave).toMatch(/\bw-\[72px\]/);
     expect(leave).toMatch(/\bh-12\b/);
   });
 
@@ -66,7 +66,7 @@ describe('a control under the pointer', () => {
 describe('the chevron for choosing a microphone or camera', () => {
   it('is narrow under a mouse but a full 44 px wide under a finger, on a tablet too', () => {
     expect(DEVICE_MENU_CLASS).toMatch(/!h-12\b/);
-    expect(DEVICE_MENU_CLASS).toMatch(/!w-8\b/);
+    expect(DEVICE_MENU_CLASS).toMatch(/!w-7\b/);
     expect(DEVICE_MENU_CLASS).toMatch(/coarse:!w-11\b/);
   });
 });
@@ -74,11 +74,11 @@ describe('the chevron for choosing a microphone or camera', () => {
 describe('a tile in the call', () => {
   it('is a rounded dark card, outlined in Pine while its person speaks', () => {
     const quiet = tileFrameClass({ speaking: false, presenting: false });
-    expect(quiet).toMatch(/\brounded-xl\b/);
-    expect(quiet).toMatch(/\bbg-secondary\b/);
+    expect(quiet).toMatch(/\brounded-\[14px\]/);
+    expect(quiet).toMatch(/\bbg-call-tile\b/);
     expect(quiet).not.toMatch(/ring-primary/);
     const speaking = tileFrameClass({ speaking: true, presenting: false });
-    expect(speaking).toMatch(/\bring-2\b/);
+    expect(speaking).toMatch(/\bring-\[3px\]/);
     expect(speaking).toMatch(/\bring-primary\b/);
     expect(speaking).not.toMatch(/green-\d/);
   });
@@ -89,8 +89,8 @@ describe('a tile in the call', () => {
 
   it('puts the name on a small dark chip, readable over any video', () => {
     const chip = NAME_CHIP;
-    expect(chip).toMatch(/\brounded-md\b/);
-    expect(chip).toMatch(/\bbg-background\/80\b/);
+    expect(chip).toMatch(/\brounded-lg\b/);
+    expect(chip).toMatch(/\bbg-call-chip\/70\b/);
     expect(chip).toMatch(/\btext-foreground\b/);
     expect(chip).not.toMatch(/gradient/);
   });

@@ -3,7 +3,7 @@ import { Ellipsis, PhoneOff } from 'lucide-react';
 import { IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@teamup/ui/sheet';
 import { cn } from '@/shared/utils/cn';
-import { controlClass } from './controlLook';
+import { CALL_SURFACE, controlClass } from './controlLook';
 
 /**
  * The one control bar under a call (round one, ticket 09): what is going on at
@@ -27,17 +27,18 @@ export function CallBar({
       role="group"
       aria-label="Call controls"
       className={cn(
-        // Centred between equal sides on a wide screen; on a tablet the sides take
-        // only what they need, so the hands chip never runs into the controls.
-        'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
+        // The boards' bar: what is going on at the left, the controls centred, and
+        // the People, the chat and Leave at the right, on a laptop. Below one the
+        // left gives its room to the controls, so a hand going up never moves them.
+        'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
         className
       )}
     >
-      {/* What is going on, at the left; on a phone the controls need the row. */}
-      <div className="hidden min-w-0 items-center gap-2 text-small text-muted-foreground sm:flex">{status}</div>
-      {/* A phone's 360 px holds five round buttons and Leave in one row, just. */}
-      <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 sm:justify-center sm:gap-2">{children}</div>
-      <div className="flex items-center justify-end">{leave}</div>
+      {/* What is going on, at the left, on a laptop. */}
+      <div className="hidden min-w-0 items-center gap-2 text-small text-muted-foreground lg:flex" data-testid="call-bar-status">{status}</div>
+      {/* A phone's 360 px holds four round buttons and Leave in one row. */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:justify-center sm:gap-2.5">{children}</div>
+      <div className="flex items-center justify-end gap-2">{leave}</div>
     </div>
   );
 }
@@ -49,7 +50,7 @@ export function LeaveCallButton({ onLeave, disabled, className }: { onLeave: () 
       label="Leave the call"
       variant="destructive"
       disabled={disabled}
-      className={cn(controlClass('leave'), 'max-sm:w-14', className)}
+      className={cn(controlClass('leave'), className)}
       onClick={onLeave}
     >
       <PhoneOff aria-hidden="true" />
@@ -89,7 +90,7 @@ export function PhoneMoreControls({ children }: { children: ReactNode }) {
           <Ellipsis aria-hidden="true" />
         </IconButton>
       </SheetTrigger>
-      <SheetContent side="bottom" title="More" data-testid="call-more-sheet">
+      <SheetContent side="bottom" title="More" className={CALL_SURFACE} data-testid="call-more-sheet">
         <div className="flex flex-wrap items-start justify-center gap-4 pb-2">{children}</div>
       </SheetContent>
     </Sheet>

@@ -11,7 +11,7 @@ import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { Button } from '@teamup/ui/button';
-import { controlClass } from './controlLook';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -385,21 +385,22 @@ export function HandBadge({ identity, small }: { identity: string; small: boolea
     <span
       className={cn(
         'pointer-events-none absolute z-[1] inline-flex items-center gap-1 rounded-md bg-warning-subtle font-semibold tabular-nums text-warning-subtle-foreground shadow-raised',
-        small ? 'left-1.5 top-1.5 h-5 px-1.5 text-caption' : 'left-2 top-2 h-6 px-2 text-caption'
+        small ? 'right-1.5 top-1.5 h-5 px-1.5 text-caption' : 'right-3 top-3 h-6 rounded-lg px-2 text-caption'
       )}
       role="img"
       aria-label={`Hand raised, ${ordinal(hand.position)} in line`}
       data-testid="hand-badge"
     >
-      <Hand className={small ? 'h-3 w-3' : 'h-3.5 w-3.5'} aria-hidden="true" />
+      {small && <Hand className="h-3 w-3" aria-hidden="true" />}
       {/* Its place in the queue in words on a big tile; a small one has room for the number. */}
-      {small ? hand.position : `Hand ${ordinal(hand.position)}`}
+      {small ? hand.position : `Hand raised \u00b7 ${ordinal(hand.position)}`}
     </span>
   );
 }
 
 /** Below Tailwind's sm: a phone, where the control bar has no room for the chip. */
-const PHONE = '(max-width: 639px)';
+/** Below a laptop the bar has no room at its left, so raised hands sit above the people. */
+const PHONE = '(max-width: 1023px)';
 
 /**
  * On a phone, the row above the people that holds the chip, there only while a
@@ -416,7 +417,7 @@ export function HandsStrip() {
   );
 }
 
-/** The chip at the left of the control bar, on anything wider than a phone. */
+/** The chip at the left of the control bar, on a laptop. */
 export function HandsInBar() {
   const phone = useMediaQuery(PHONE);
   return phone ? null : <HandsChip />;
@@ -442,7 +443,7 @@ export function HandsChip() {
           <ChevronDown aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-72 max-w-[calc(100vw-2rem)]" data-testid="hands-list">
+      <DropdownMenuContent align="center" className={cn(CALL_SURFACE, 'w-72 max-w-[calc(100vw-2rem)]')} data-testid="hands-list">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Raised hands, first up first</DropdownMenuLabel>
         <ol>
           {queue.map((h) => (
