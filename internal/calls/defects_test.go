@@ -52,6 +52,15 @@ type fakeMedia struct {
 	// silent is who is in a room, as present is keyed, with no camera,
 	// microphone or screen on. Everybody else present is publishing.
 	silent map[string]bool
+	// muted is every microphone the server muted, as room/identity.
+	muted []string
+}
+
+func (f *fakeMedia) MuteMicrophone(_ context.Context, room, identity string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.muted = append(f.muted, room+"/"+identity)
+	return nil
 }
 
 func (f *fakeMedia) Attributes(_ context.Context, room, identity string) (map[string]string, bool, error) {

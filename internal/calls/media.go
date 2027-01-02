@@ -55,6 +55,10 @@ type mediaServer interface {
 	// SetAttributes changes some of somebody's participant attributes; an empty
 	// value removes one. The others are left as they are.
 	SetAttributes(ctx context.Context, room, identity string, attrs map[string]string) error
+	// MuteMicrophone mutes every microphone one device has on. It cannot
+	// unmute: that is always the person's own choice. Somebody not there,
+	// or already quiet, is not an error.
+	MuteMicrophone(ctx context.Context, room, identity string) error
 }
 
 // Connection is one device connected to a room.
@@ -230,6 +234,31 @@ func (l liveKit) SetAttributes(ctx context.Context, room, identity string, attrs
 }
 
 // twirpNotFound is LiveKit saying the room is not there.
+func (l liveKit) MuteMicrophone(ctx context.Context, room, identity string) error {
+	if l.s.roomService == nil {
+		return errNoMedia
+	}
+	p, err := l.s.roomService.GetParticipant(ctx, &livekit.RoomParticipantIdentity{Room: room, Identity: identity})
+	if twirpNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, track := range p.GetTracks() {
+		if track.GetType() != livekit.TrackType_AUDIO || track.GetMuted() {
+			continue
+		}
+		_, err := l.s.roomService.MutePublishedTrack(ctx, &livekit.MuteRoomTrackRequest{
+			Room: room, Identity: identity, TrackSid: track.GetSid(), Muted: true,
+		})
+		if err != nil && !twirpNotFound(err) {
+			return fmt.Errorf("mute track: %w", err)
+		}
+	}
+	return nil
+}
+
 func twirpNotFound(err error) bool {
 	var te twirp.Error
 	return errors.As(err, &te) && te.Code() == twirp.NotFound

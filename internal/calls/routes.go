@@ -35,6 +35,8 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/calls/:id/ring", h.RingInto)
 	rg.DELETE("/calls/:id/ring/:userId", h.CancelRing)
 	rg.POST("/calls/:id/mute/:userId", h.MuteParticipant)
+	rg.POST("/calls/:id/mute-everyone", h.muteEveryone)
+	rg.POST("/calls/:id/reactions", h.react)
 	rg.PUT("/calls/:id/hand", h.putHand)
 	rg.PUT("/calls/:id/video-paused", h.putVideoPaused)
 	rg.PUT("/calls/:id/title", h.renameCall)

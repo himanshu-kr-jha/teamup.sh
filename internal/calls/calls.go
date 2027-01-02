@@ -116,6 +116,11 @@ type Service struct {
 	// lanes holds, for each call still ringing, what keeps its rings and the
 	// word that it is over in order; see ringLane.
 	lanesMu sync.Mutex
+
+	// reactions is when each person last reacted in each call, for the
+	// limit on how often (room_controls.go).
+	reactionsMu sync.Mutex
+	reactions   map[string][]time.Time
 	lanes   map[uuid.UUID]*ringLane
 	// guestMail emails invitations to people from outside; baseURL starts
 	// the links in them.
