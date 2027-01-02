@@ -123,6 +123,9 @@ func (s *Service) Folder(ctx context.Context, orgID, userID, id uuid.UUID) (*Fol
 	if err := resolveUnder(ctx, s.db, userID, f, list); err != nil {
 		return nil, err
 	}
+	if err := s.decorate(ctx, userID, list); err != nil {
+		return nil, err
+	}
 	out := &Folder{Folder: f.item(userID), Path: path, Role: roleOf(f, userID), Items: make([]Item, 0, len(list))}
 	for _, c := range list {
 		if roleOf(c, userID) == "" {
@@ -149,6 +152,9 @@ func (s *Service) ItemPage(ctx context.Context, orgID, userID, id uuid.UUID) (*I
 	}
 	path, err := pathOf(ctx, s.db, orgID, userID, it)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.decorate(ctx, userID, []*row{it}); err != nil {
 		return nil, err
 	}
 	return &ItemPage{Item: it.item(userID), Path: path}, nil
@@ -206,7 +212,7 @@ func (s *Service) CreateFolder(ctx context.Context, orgID, userID, parentID uuid
 		if err != nil {
 			return fmt.Errorf("drive: make folder: %w", err)
 		}
-		return nil
+		return record(ctx, tx, orgID, id, userID, ActCreated, "")
 	})
 	if err != nil {
 		return nil, err
@@ -258,7 +264,10 @@ func (s *Service) Rename(ctx context.Context, orgID, userID, id uuid.UUID, name 
 		if err != nil {
 			return fmt.Errorf("drive: rename: %w", err)
 		}
-		return nil
+		if it.Name == name {
+			return nil
+		}
+		return record(ctx, tx, orgID, it.ID, userID, ActRenamed, it.Name)
 	})
 	if err != nil {
 		return nil, err
@@ -382,6 +391,9 @@ func (s *Service) Move(ctx context.Context, orgID, userID uuid.UUID, ids []uuid.
 					return clash(it.Name)
 				}
 				return fmt.Errorf("drive: move: %w", err)
+			}
+			if err := record(ctx, tx, orgID, it.ID, userID, ActMoved, dest.Name); err != nil {
+				return err
 			}
 			if !sameSpace(it, dest) {
 				if _, err := tx.Exec(ctx, `

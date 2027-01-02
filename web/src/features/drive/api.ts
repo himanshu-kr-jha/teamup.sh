@@ -29,6 +29,19 @@ export interface DriveItem {
   handedOverFrom: Named | null;
   /** What the virus scanner said of a file; null for a folder, or a file from before scanning began. */
   scan?: ScanMark;
+  /** Whether the person starred it; their stars are theirs alone. */
+  starred?: boolean;
+  /** How many files a folder holds, outside the trash; null for a file and where a list does not count. */
+  fileCount?: number | null;
+}
+
+/** One line of a file's history, newest first from the server. */
+export interface DriveEvent {
+  action: 'uploaded' | 'created' | 'renamed' | 'moved' | 'shared' | 'sent' | 'trashed' | 'restored' | 'opened' | (string & {});
+  actorName: string;
+  /** The old name of a rename, the folder of a move, where it was sent. */
+  detail: string;
+  at: string;
 }
 
 export type DriveRole = 'owner' | 'editor' | 'viewer';
@@ -124,6 +137,10 @@ export const driveApi = {
   setSharing: (id: string, grants: GrantInput[], linkAccess: LinkAccess) =>
     api.put<DriveSharing>(`/drive/items/${id}/sharing`, { grants, linkAccess }),
   shared: () => api.get<{ items: SharedItem[] }>('/drive/shared'),
+  recent: () => api.get<{ items: DriveSearchItem[] }>('/drive/recent'),
+  starred: () => api.get<{ items: DriveSearchItem[] }>('/drive/starred'),
+  setStar: (id: string, on: boolean) => (on ? api.put(`/drive/items/${id}/star`) : api.delete(`/drive/items/${id}/star`)),
+  activity: (id: string) => api.get<{ events: DriveEvent[] }>(`/drive/items/${id}/activity`),
   conversations: (sort: ConversationSort) =>
     api.get<{ items: ConversationFile[] }>('/drive/conversations', { params: { sort } }),
   conversationLink: (kind: ConversationKind, id: string, inline: boolean) =>
@@ -183,6 +200,9 @@ export const folderKey = (id: string) => ['drive', 'folder', id] as const;
 export const itemKey = (id: string) => ['drive', 'item', id] as const;
 export const trashKey = ['drive', 'trash'] as const;
 export const sharedKey = ['drive', 'shared'] as const;
+export const recentKey = ['drive', 'recent'] as const;
+export const starredKey = ['drive', 'starred'] as const;
+export const activityKey = (id: string) => ['drive', 'activity', id] as const;
 export const sharingKey = (id: string) => ['drive', 'sharing', id] as const;
 export const searchKey = (q: string) => ['drive', 'search', q] as const;
 export const conversationsKey = (sort: ConversationSort) => ['drive', 'conversations', sort] as const;
@@ -219,6 +239,16 @@ export function useSharedWithMe(enabled = true) {
     refetchOnWindowFocus: true,
     retry: false,
   });
+}
+
+/** The files the person opened or changed lately, newest first. */
+export function useRecent() {
+  return useQuery({ queryKey: recentKey, queryFn: async () => (await driveApi.recent()).data.items, refetchOnWindowFocus: true, retry: false });
+}
+
+/** The person's starred files and folders, the latest starred first. */
+export function useStarred() {
+  return useQuery({ queryKey: starredKey, queryFn: async () => (await driveApi.starred()).data.items, refetchOnWindowFocus: true, retry: false });
 }
 
 /** A folder and what is in it, read again on focus and after every change of one's own. */

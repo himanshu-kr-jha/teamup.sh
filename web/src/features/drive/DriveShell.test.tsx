@@ -49,13 +49,18 @@ afterEach(cleanup);
 describe('DriveShell', () => {
   it('lists the sections, then the team folders and the organization, in that order', async () => {
     const host = await shell('/drive');
-    expect(links(host).map((l) => l.name)).toEqual(['My files', 'Shared with me', 'Shared in conversations', 'Trash', 'Platform', 'Organization']);
+    expect(links(host).map((l) => l.name)).toEqual(['My files', 'Recent', 'Starred', 'Shared with me', 'Shared in conversations', 'Trash', 'Platform', 'Organization']);
     expect(host.querySelector('nav[aria-label="Drive sections"] h2')?.textContent).toBe('Team folders');
   });
 
   it('marks the section that is open, and only it', async () => {
     const host = await shell('/drive/trash');
     expect(links(host).filter((l) => l.current === 'page').map((l) => l.name)).toEqual(['Trash']);
+  });
+
+  it('marks Recent and Starred when they are open', async () => {
+    const recent = await shell('/drive/recent');
+    expect(links(recent).filter((l) => l.current === 'page').map((l) => l.name)).toEqual(['Recent']);
   });
 
   it('shows New only where something can be added', async () => {

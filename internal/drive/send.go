@@ -130,8 +130,25 @@ func (s *Service) Send(ctx context.Context, orgID, userID uuid.UUID, itemIDs, ch
 			return sent, err
 		}
 		sent = append(sent, msg)
+		s.recordSent(ctx, orgID, userID, items, ch)
 	}
 	return sent, nil
+}
+
+// recordSent notes in each file's history where it was sent: "# release" for
+// a named channel, "a conversation" for a direct message. Best effort.
+func (s *Service) recordSent(ctx context.Context, orgID, userID uuid.UUID, items []*row, channelID uuid.UUID) {
+	where := "a conversation"
+	var name *string
+	if err := s.db.QueryRow(ctx, `SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND type NOT IN ('dm', 'self')`,
+		channelID, orgID).Scan(&name); err == nil && name != nil && *name != "" {
+		where = "# " + *name
+	}
+	for _, it := range items {
+		if err := record(ctx, s.db, orgID, it.ID, userID, ActSent, where); err != nil {
+			s.logger.Warn().Err(err).Msg("drive: could not note a file sent")
+		}
+	}
 }
 
 // Attach puts a copy of a Drive file onto a task, in a new comment from the

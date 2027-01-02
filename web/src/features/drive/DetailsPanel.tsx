@@ -3,9 +3,10 @@ import { Files, UsersRound, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Skeleton } from '@teamup/ui/skeleton';
 import { cn } from '@/shared/utils/cn';
-import { driveApi, sharingKey, type Crumb, type DriveItem } from './api';
-import { KindTile } from './ItemRow';
-import { accessSummary, countLabel, detailFacts } from './look';
+import { activityKey, driveApi, sharingKey, type Crumb, type DriveItem } from './api';
+import { useAuthStore } from '@/shared/store/authStore';
+import { KindTile, whenLabel } from './ItemRow';
+import { accessSummary, activityWords, countLabel, detailFacts } from './look';
 import { canChange } from './sharing';
 
 /** Two letters for a name with no photo: "Mia Kapoor" is MK. */
@@ -74,6 +75,40 @@ function WhoHasAccess({ item, everyone, onManage }: { item: DriveItem; everyone?
   );
 }
 
+/** What was done to the item and by whom, newest first (the board's Activity). */
+function Activity({ item }: { item: DriveItem }) {
+  const query = useQuery({
+    queryKey: activityKey(item.id),
+    queryFn: async () => (await driveApi.activity(item.id)).data.events,
+    retry: false,
+  });
+  const myName = useAuthStore((s) => s.user?.name);
+  const events = query.data ?? [];
+  if (query.isError || (query.data && events.length === 0)) return null;
+  return (
+    <section aria-labelledby="details-activity-heading" className="space-y-2">
+      <h4 id="details-activity-heading" className="text-caption font-semibold text-muted-foreground">
+        Activity
+      </h4>
+      {!query.data ? (
+        <div className="space-y-2" aria-label="Loading activity" role="status">
+          <Skeleton className="h-3 w-48" />
+          <Skeleton className="h-3 w-36" />
+        </div>
+      ) : (
+        <ul data-testid="details-activity" className="space-y-1 text-small text-muted-foreground">
+          {events.slice(0, 8).map((e, i) => (
+            <li key={`${e.at}-${i}`} className="break-anywhere">
+              {activityWords(e, myName)}
+              <span className="text-muted-foreground"> · {whenLabel(e.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /**
  * The details panel beside Drive's table: the chosen file or folder, with what
  * the app already knows of it. With several chosen it counts them; with none
@@ -132,6 +167,7 @@ export function DetailsPanel({
               ))}
             </dl>
             <WhoHasAccess key={item.id} item={item} everyone={everyone} onManage={onManage} />
+            <Activity key={`activity-${item.id}`} item={item} />
           </>
         )}
       </div>

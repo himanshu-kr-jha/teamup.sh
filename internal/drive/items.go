@@ -38,6 +38,11 @@ type Item struct {
 	// Scan is what the virus scanner said of a file: clean, too_large or
 	// off; null for a folder and for a file from before stage 11.
 	Scan *string `json:"scan"`
+	// Starred is whether the caller starred it (their stars are theirs alone).
+	Starred bool `json:"starred"`
+	// FileCount is how many files a folder holds directly, outside the
+	// trash; null for a file, and where a list does not count.
+	FileCount *int `json:"fileCount"`
 }
 
 // Crumb is one folder on the way to an item.
@@ -79,6 +84,9 @@ type row struct {
 	HandedOverFromName string
 	// Scan is the file's scan mark (migration 0102).
 	Scan *string
+	// Starred and FileCount are what decorate reads for the caller.
+	Starred   bool
+	FileCount *int
 	// granted is the most the caller's grants, link access and teams give
 	// them on the item, through it or any folder above it (a rank, 0 for
 	// nothing), once resolved for them; see access.go.
@@ -199,6 +207,8 @@ func (it *row) item(userID uuid.UUID) Item {
 		LinkAccess:    it.LinkAccess,
 		TrashedAt:     it.TrashedAt,
 		Scan:          it.Scan,
+		Starred:       it.Starred,
+		FileCount:     it.FileCount,
 	}
 	if it.HandedOverFromTeam != nil {
 		out.HandedOverFromTeam = &Named{ID: *it.HandedOverFromTeam, Name: it.HandedOverFromTeamName}

@@ -125,7 +125,7 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 			userID, checked.Key, truncate(contentTypeOr(contentType), 128), stored, checked.Mark); err != nil {
 			return fmt.Errorf("drive: record a file saved from mail: %w", err)
 		}
-		return nil
+		return record(ctx, tx, orgID, id, userID, ActUploaded, "")
 	})
 	// The bytes as written are done with either way: the item holds the
 	// checked copy, or nothing does.

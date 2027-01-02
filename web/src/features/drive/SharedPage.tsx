@@ -8,6 +8,7 @@ import { ItemRow, ListHeader, whenLabel } from './ItemRow';
 import { DriveEmpty, ListSkeleton, LoadError, PageHeader } from './states';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
+import { useStarToggle } from './stars';
 import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
 
 /**
@@ -23,6 +24,7 @@ export function SharedPage() {
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
   const items = data ?? [];
+  const toggleStar = useStarToggle();
 
   // A folder opened from here is shown under Shared with me too.
   useEffect(() => setSection('shared'), [setSection]);
@@ -63,6 +65,7 @@ export function SharedPage() {
                   actions={{
                     onOpen: () => open(item),
                     onShare: canChange(item.role) ? () => setSharing(item) : undefined,
+                    onStar: () => void toggleStar(item),
                     onDownload: () => void download([item]),
                     onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                   }}

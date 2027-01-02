@@ -30,6 +30,12 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.GET("/items/:id/sharing", h.sharing)
 	g.PUT("/items/:id/sharing", h.setSharing)
 	g.GET("/shared", h.shared)
+	// The boards' places and details (migration 0120).
+	g.GET("/recent", h.recent)
+	g.GET("/starred", h.starred)
+	g.PUT("/items/:id/star", h.star(true))
+	g.DELETE("/items/:id/star", h.star(false))
+	g.GET("/items/:id/activity", h.activity)
 	g.POST("/items/move", h.move)
 	g.POST("/items/trash", h.trash)
 	g.POST("/items/restore", h.restore)
@@ -531,4 +537,65 @@ func (h *handler) shared(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (h *handler) recent(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.Recent(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not load your recent files.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (h *handler) starred(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.Starred(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not load your starred files.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (h *handler) star(on bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		org, user, ok := caller(c)
+		if !ok {
+			return
+		}
+		id, ok := idParam(c)
+		if !ok {
+			return
+		}
+		if err := h.s.SetStar(c.Request.Context(), org, user, id, on); err != nil {
+			httpx.Error(c, err, "Could not change the star.")
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+func (h *handler) activity(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.Activity(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not load what happened to it.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"events": out})
 }

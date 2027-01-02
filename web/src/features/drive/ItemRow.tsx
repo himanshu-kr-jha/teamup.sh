@@ -20,6 +20,7 @@ import {
   Pencil,
   RotateCcw,
   Send,
+  Star,
   Trash,
   UserPlus,
   Users,
@@ -35,7 +36,7 @@ import { cn } from '@/shared/utils/cn';
 import type { Crumb, DriveItem } from './api';
 import { deletesOnLabel } from './drive';
 import { pathLabel, type DriveSort } from './find';
-import { columnSort, fileKind, KIND_TONE, nextSort, whenLong, type FileKind, type SortColumn } from './look';
+import { columnSort, fileCountLabel, fileKind, KIND_TONE, nextSort, whenLong, type FileKind, type SortColumn } from './look';
 
 /** When something last changed, as the board's table says it: "Today, 10:40", "Yesterday", "28 Dec", "28 Dec 2025". */
 export function whenLabel(iso: string): string {
@@ -108,6 +109,8 @@ export interface RowActions {
   onDeleteForever?: () => void;
   /** Shows the item in the details panel. */
   onDetails?: () => void;
+  /** Stars or unstars it, for the person alone. */
+  onStar?: () => void;
 }
 
 /** What a row shows in its columns when they are not the usual owner, date and size. */
@@ -138,13 +141,14 @@ export interface MenuEntry {
 }
 
 /** A row's actions, in the order the boards draw them, with the ones the person may not use left out. */
-function menuOf(actions: RowActions, inTrash: boolean): MenuEntry[] {
+function menuOf(actions: RowActions, inTrash: boolean, starred = false): MenuEntry[] {
   const all: MenuEntry[] = inTrash
     ? [{ label: 'Delete forever', icon: <Trash aria-hidden="true" />, run: actions.onDeleteForever, danger: true }]
     : [
         { label: 'Open', icon: <Eye aria-hidden="true" />, run: actions.onOpen },
         { label: 'Send to...', icon: <Send aria-hidden="true" />, run: actions.onSendTo },
         { label: 'Share', icon: <UserPlus aria-hidden="true" />, run: actions.onShare },
+        { label: starred ? 'Remove star' : 'Add star', icon: <Star aria-hidden="true" />, run: actions.onStar },
         { label: 'Download', icon: <Download aria-hidden="true" />, run: actions.onDownload },
         { label: 'Rename', icon: <Pencil aria-hidden="true" />, run: actions.onRename },
         { label: 'Move', icon: <FolderInput aria-hidden="true" />, run: actions.onMove },
@@ -308,7 +312,8 @@ export function ItemRow({
     </Button>
   );
 
-  const size = cells ? cells.last : item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
+  const count = item.kind === 'folder' && item.fileCount != null ? fileCountLabel(item.fileCount) : '';
+  const size = cells ? cells.last : item.kind === 'file' ? formatBytes(item.sizeBytes) : count;
   const when = cells ? cells.when : whenLabel(item.updatedAt);
   const owner = cells ? cells.owner : ownerLabel(item.ownerName, myName);
   const second = cells
@@ -316,14 +321,14 @@ export function ItemRow({
     : inTrash && item.deletesOn
       ? deletesOnLabel(item.deletesOn)
       : item.kind === 'folder'
-        ? ['Folder', when].filter(Boolean).join(' · ')
+        ? ['Folder', count, when].filter(Boolean).join(' · ')
         : [size, when].filter(Boolean).join(' · ');
   // The sheet's line: size, owner and when it changed, in full.
-  const facts = [item.kind === 'file' ? formatBytes(item.sizeBytes) : 'Folder', item.ownerName, whenLong(item.updatedAt)]
+  const facts = [item.kind === 'file' ? formatBytes(item.sizeBytes) : ['Folder', count].filter(Boolean).join(', '), item.ownerName, whenLong(item.updatedAt)]
     .filter(Boolean)
     .join(' · ');
 
-  const entries = menuOf(actions, inTrash);
+  const entries = menuOf(actions, inTrash, item.starred);
   const phoneEntries = entries.filter((m) => !m.laptopOnly);
   const more = `More actions for ${item.name}`;
 
@@ -587,8 +592,9 @@ export function ItemCard({
   onSelect?: (e: MouseEvent) => void;
   current?: boolean;
 }) {
-  const entries = menuOf(actions, false);
-  const size = item.kind === 'file' ? formatBytes(item.sizeBytes) : 'Folder';
+  const entries = menuOf(actions, false, item.starred);
+  const size =
+    item.kind === 'file' ? formatBytes(item.sizeBytes) : item.fileCount != null ? `Folder · ${fileCountLabel(item.fileCount)}` : 'Folder';
   const more = `More actions for ${item.name}`;
   return (
     <div

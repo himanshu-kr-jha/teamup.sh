@@ -25,6 +25,7 @@ import { ItemCard, ItemRow, ListHeader } from './ItemRow';
 import { countLabel } from './look';
 import { NewMenu, useDriveNew } from './NewMenu';
 import { DriveEmpty, ListSkeleton, LoadError } from './states';
+import { useStarToggle } from './stars';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { NOT_FOUND, canChange } from './sharing';
@@ -418,6 +419,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [detailsSheet, setDetailsSheet] = useState(false);
   const detailsShown = wide ? detailsWide : detailsSheet;
   const showDetails = (on: boolean) => (wide ? setDetailsWide(on) : setDetailsSheet(on));
+  const toggleStar = useStarToggle();
   const detailsOf = (item: DriveItem) => {
     setSelected(new Set([item.id]));
     setAnchor(item.id);
@@ -715,6 +717,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
+                      onStar: () => void toggleStar(item),
                     }}
                   />
                 ))}
@@ -755,6 +758,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
+                      onStar: () => void toggleStar(item),
                     }}
                   />
                 ))}

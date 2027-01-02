@@ -269,7 +269,7 @@ func (s *Service) completeUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		if _, err := tx.Exec(ctx, `DELETE FROM drive_uploads WHERE id = $1`, p.ID); err != nil {
 			return fmt.Errorf("drive: forget upload: %w", err)
 		}
-		return nil
+		return record(ctx, tx, orgID, p.ID, userID, ActUploaded, "")
 	})
 	if err != nil {
 		// Nobody can reach the checked copy without its item. Refused (the
@@ -317,6 +317,7 @@ func (s *Service) LinkTo(ctx context.Context, orgID, userID, id uuid.UUID, inlin
 	if err != nil {
 		return nil, err
 	}
+	s.recordOpened(ctx, orgID, it.ID, userID)
 	return &Link{URL: url, ExpiresAt: time.Now().Add(LinkExpiry)}, nil
 }
 
