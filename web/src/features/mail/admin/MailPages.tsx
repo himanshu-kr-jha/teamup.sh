@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronRight } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useSettingsSubNav } from '@/features/settings/SettingsShell';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
@@ -98,6 +99,31 @@ export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
             <p className="max-w-prose text-small text-muted-foreground">{MAIL_PAGES[p.key].about}</p>
           </header>
           {p.content}
+          {p.key === 'domains' && there.length > 1 && (
+            <section aria-label="The rest of Mail" className="space-y-3 pt-2">
+              <h3 className="text-small font-semibold text-muted-foreground" aria-hidden="true">
+                The rest of Mail
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {there
+                  .filter((o) => o.key !== 'domains')
+                  .map((o) => (
+                    <Link
+                      key={o.key}
+                      to={hrefOf(o.key)}
+                      replace
+                      className="group flex min-w-0 items-start gap-2 rounded-xl border border-border bg-card p-4 transition-colors duration-fast hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <h3 className="text-body font-semibold">{MAIL_PAGES[o.key].title}</h3>
+                        <span className="mt-0.5 block text-small text-muted-foreground">{MAIL_PAGES[o.key].about}</span>
+                      </span>
+                      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          )}
         </TabsContent>
       ))}
     </Tabs>

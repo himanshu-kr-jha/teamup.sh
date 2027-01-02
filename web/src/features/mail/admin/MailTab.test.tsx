@@ -85,12 +85,13 @@ describe('Organization, Mail, in sub-pages', () => {
     expect(pages()).toEqual(['Domains', 'Mailboxes', 'Shared inboxes', 'Access', 'Sending and limits', 'Export']);
   });
 
-  it('opens on Domains, with its own heading, and nothing of the other pages', async () => {
+  it('opens on Domains, with its own heading, and nothing of the other pages but their cards at its end', async () => {
     await open();
     expect(heading()).toBe('Domains');
     expect(document.querySelector('[aria-label="Mail sections"] [aria-selected="true"]')?.textContent).toBe('Domains');
     expect(shown()).toEqual([]);
-    expect(byText('[role="tabpanel"]:not([hidden]) *', 'Sending')).toBeNull();
+    expect(byText('[role="tabpanel"]:not([hidden]) > :not([aria-label="The rest of Mail"]) *', 'Sending')).toBeNull();
+    expect(byText('[aria-label="The rest of Mail"] h3', 'Sending and limits')).not.toBeNull();
   });
 
   it('shows a sub-page when it is chosen, and keeps it in the address', async () => {
