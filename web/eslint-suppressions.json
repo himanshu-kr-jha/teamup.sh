@@ -109,11 +109,6 @@
       "count": 2
     }
   },
-  "src/features/status/OutageBanner.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
   "src/features/status/StatusPage.tsx": {
     "teamup/no-raw-colour": {
       "count": 26
@@ -156,11 +151,6 @@
   "src/features/wizard/WizardPage.tsx": {
     "teamup/no-raw-colour": {
       "count": 6
-    }
-  },
-  "src/shared/components/OfflineBanner.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
     }
   },
   "src/shared/components/PeoplePicker.tsx": {
