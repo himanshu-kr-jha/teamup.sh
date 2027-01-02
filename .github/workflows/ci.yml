@@ -366,6 +366,9 @@ jobs:
         run: |
           PGPASSWORD=teamup psql -h localhost -U teamup -d postgres -v ON_ERROR_STOP=1 -q \
             -c 'CREATE DATABASE stalwart_test'
+          # What a cancelled or timed-out job on this self-hosted runner left behind.
+          docker rm -f clamav mailpit stalwart >/dev/null 2>&1 || true
+          docker network rm mailnet >/dev/null 2>&1 || true
           docker network create mailnet
           CLAMAV_CONTAINER=clamav CLAMAV_NETWORK=mailnet CLAMAV_PORTS="55478 55479" \
             scripts/clamav/test-clamav.sh
