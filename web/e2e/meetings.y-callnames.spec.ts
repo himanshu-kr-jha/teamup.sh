@@ -53,7 +53,7 @@ test.describe('what a call is called', () => {
     await ring.getByRole('button', { name: 'Answer' }).click();
     await expect(leave(pat.page)).toBeVisible({ timeout: 30_000 });
     await expect(callName(pat.page)).toHaveText(`Call with ${PEOPLE.owner.name}`, { timeout: 20_000 });
-    await expect(heading(pat.page)).toContainText('In a call · 2', { timeout: 20_000 });
+    await expect(heading(pat.page)).toHaveAttribute('data-people', '2', { timeout: 20_000 });
     await expect(pat.page).toHaveTitle(`Call with ${PEOPLE.owner.name} - TeamUp`);
     for (const line of await heading(pat.page).locator('span').all()) {
       expect(await whole(line), `"${await line.textContent()}" is shown whole at 375px`).toBe(true);

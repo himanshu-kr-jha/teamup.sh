@@ -330,7 +330,7 @@ test.describe('the new call features together', () => {
         await expect(hers(page)).toHaveCount(2, { timeout: 20_000 });
         await expect(page.getByTestId('call-heading')).toContainText(/4/);
       }
-      await expect(olivia.page.getByTestId('call-heading')).toContainText('In a call · 4');
+      await expect(olivia.page.getByTestId('call-heading')).toHaveAttribute('data-people', '4');
       await expect(alice.page.getByText(`${PEOPLE.owner.name} (phone)`, { exact: true })).toBeVisible();
       await expect(alice.page.getByText(`${PEOPLE.owner.name} (laptop)`, { exact: true })).toBeVisible();
       await still(phone.page);

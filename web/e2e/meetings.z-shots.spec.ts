@@ -207,8 +207,8 @@ for (const viewport of VIEWPORTS) {
       await joinCall(owner.page, call.id);
       await joinCall(pat.page, call.id);
       await waitForLog(ownerApi, call.id, 'both connected', (l) => l.sessions.filter((s) => !s.leftAt).length === 2);
-      await expect(owner.page.getByText(/In a call \u00b7 2/)).toBeVisible();
-      await expect(pat.page.getByText(/In a call \u00b7 2/)).toBeVisible();
+      await expect(owner.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
+      await expect(pat.page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
       await shoot(owner, 'admin', 'call-two');
       await shoot(pat, 'member', 'call-two');
       await sam.page.goto(`/calls/${call.id}`);

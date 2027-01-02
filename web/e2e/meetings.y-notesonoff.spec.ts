@@ -213,7 +213,7 @@ test.describe('meeting notes on and off', () => {
 
     // Two people and the note-taker: two in the call, and nobody "joined" when it came in.
     for (const page of [olivia.page, alice.page]) {
-      await expect(page.getByText(/In a call · 2$/)).toBeVisible();
+      await expect(page.getByTestId('call-heading')).toHaveAttribute('data-people', '2');
       await expect(page.getByText('Notes joined the call')).toHaveCount(0);
     }
 
