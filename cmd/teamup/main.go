@@ -51,6 +51,7 @@ import (
 	"github.com/teamup/teamup/internal/presence"
 	"github.com/teamup/teamup/internal/quota"
 	"github.com/teamup/teamup/internal/ratelimit"
+	"github.com/teamup/teamup/internal/saved"
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
 	"github.com/teamup/teamup/internal/tasks"
@@ -956,6 +957,42 @@ func runServer(cmd *cobra.Command, args []string) error {
 	tasksService.SetNotifier(notificationsService)
 	// Personal API keys sign requests in as their owners, and are warned about
 	// before they expire.
+	// Save for later and Pinned: private to each person. Drive and Mail say
+	// whether a saved file or email is still open to its owner.
+	savedService := saved.NewService(dbPool)
+	savedService.SetLogger(logger)
+	savedService.SetNotifier(notificationsService)
+	savedService.SetBroadcaster(wsHub)
+	savedService.SetChecker("file", saved.CheckerFunc(func(ctx context.Context, orgID, userID uuid.UUID, itemID, _ string) (*saved.Live, error) {
+		id, err := uuid.Parse(itemID)
+		if err != nil {
+			return nil, nil
+		}
+		f, err := driveService.FileForMail(ctx, orgID, userID, id)
+		if err != nil {
+			if code := apperrors.GetCode(err); code == apperrors.CodeNotFound || code == apperrors.CodeForbidden {
+				return nil, nil
+			}
+			return nil, err
+		}
+		return &saved.Live{Label: f.Name, Where: "Drive", Extra: map[string]any{"itemId": f.ID.String(), "itemKind": "file"}}, nil
+	}))
+	if mailSetup.Installed() {
+		savedService.SetChecker("email", saved.CheckerFunc(func(ctx context.Context, orgID, userID uuid.UUID, _, place string) (*saved.Live, error) {
+			boxID, err := uuid.Parse(place)
+			if err != nil {
+				return nil, nil
+			}
+			box, err := mailboxService.Open(ctx, orgID, userID, boxID, mailbox.PurposeRead)
+			if err != nil {
+				if code := apperrors.GetCode(err); code == apperrors.CodeNotFound || code == apperrors.CodeForbidden {
+					return nil, nil
+				}
+				return nil, err
+			}
+			return &saved.Live{Where: "Mail · " + box.Name, Extra: map[string]any{"mailboxId": boxID.String()}}, nil
+		}))
+	}
 	apiKeysService := apikeys.NewService(dbPool)
 	apiKeysService.SetNotifier(notificationsService)
 	apiKeysService.SetLogger(logger)
@@ -1191,6 +1228,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			notetaker.RegisterRoutes(protected, notetakerService)
 			system.RegisterRoutes(protected, systemService)
 			apikeys.RegisterRoutes(protected, apiKeysService)
+			saved.RegisterRoutes(protected, savedService)
 			mcpEndpoint.Register(protected)
 		}
 
@@ -1428,6 +1466,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go feedsService.Run(sweepCtx, 2*time.Second)
 	// Owners of API keys that expire within a week are told, once.
 	go apiKeysService.RunExpiryWarnings(sweepCtx, time.Hour)
+	// A saved item's "remind me" goes off within half a minute of its time.
+	go savedService.Run(sweepCtx, 30*time.Second)
 
 	// Graceful shutdown.
 	//
