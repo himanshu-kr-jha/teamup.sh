@@ -90,7 +90,7 @@ export function TaskList({
                       />
                     )}
                     {has('priority') && <PriorityMark priority={task.priority} word={false} />}
-                    <span className="w-16 shrink-0 truncate text-small tabular-nums text-muted-foreground">{task.key}</span>
+                    <span className="w-16 shrink-0 truncate text-small tabular-nums text-muted-foreground" title={task.key}>{task.key}</span>
                     {/* A status section already says it in its header. */}
                     <TaskStatusIcon status={task.status} decorative={!!group.status} />
                     <span className="flex min-w-0 flex-1 items-center gap-2">
