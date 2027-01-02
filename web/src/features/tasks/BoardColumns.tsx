@@ -154,7 +154,7 @@ export function BoardColumns<T extends { id: string }>({
               className="row-span-2 grid min-h-0 grid-rows-subgrid rounded-lg bg-muted/50 transition-shadow"
             >
               {/* The news count moves under the title when both do not fit, so the status is never cut short. */}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
+              <div className="flex flex-wrap content-start items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
                 <GroupMark group={group} />
                 <span className="min-w-0 truncate">{group.title}</span>
                 <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
