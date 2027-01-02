@@ -136,6 +136,9 @@ test.describe('Send later', () => {
     await expect(row(page, after)).toContainText('Sends tomorrow at 08:00');
     await expect(row(page, before)).toHaveCount(0);
     await shot(page, 'edited');
+    // Cancelled, so it does not wait in Scheduled for the tests after this one.
+    await row(page, after).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Nothing scheduled')).toBeVisible();
   });
 
   test('on a phone Scheduled is in the folder picker', async ({ as }) => {
