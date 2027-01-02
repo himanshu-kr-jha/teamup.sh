@@ -280,7 +280,7 @@ export function StatusPill({
           aria-label="Status"
           {...shortcutHint('task.status', 'Change the status')}
           className={cn(
-            'h-9 w-auto gap-1.5 rounded-full border px-3.5 text-sm font-semibold shadow-none disabled:opacity-100 [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-80',
+            'h-9 w-auto gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-semibold shadow-none disabled:opacity-100 [&>span]:!flex [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-80',
             PILL_TONE[status]
           )}
         >
@@ -587,3 +587,5 @@ function BlockedValue({ task, mayChange, onBlock }: { task: TaskDetail; mayChang
 
 /** The parts of the panel a folded view keeps: used to know where a key lands. */
 export const FOLDED_PROPERTIES: ShortcutProperty[] = ['status', 'assignee', 'due'];
+/** What a phone page's folded rows show: the pill has the status, the rows these. */
+export const FOLDED_ROWS: string[] = ['status', 'assignee', 'priority', 'due', 'labels', 'development'];

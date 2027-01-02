@@ -6,7 +6,7 @@ import { useTaskNews } from './unreadTasks';
  * A card or row with news you have not read: its edge in the news colour, so
  * it stands out from the board's blue, without moving anything on the card.
  */
-export const NEWS_EDGE = 'border-warning ring-1 ring-warning/60 dark:border-warning/60 dark:ring-warning/40';
+export const NEWS_EDGE = 'border-warning/70 dark:border-warning/50';
 
 /** Whether a task has news you have not read. */
 export function useHasNews(taskId: string): boolean {

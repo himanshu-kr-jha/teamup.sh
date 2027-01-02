@@ -361,7 +361,8 @@ export function PhoneTaskRow({
       className="relative overflow-hidden touch-pan-y select-none [-webkit-touch-callout:none]"
       data-testid="phone-row"
       onPointerDown={(e) => {
-        if (e.pointerType === 'mouse' || e.button !== 0) return;
+        // Its menu is drawn elsewhere in the page but is still this row's child to React.
+        if (e.pointerType === 'mouse' || e.button !== 0 || !e.currentTarget.contains(e.target as Node)) return;
         const timer = window.setTimeout(() => {
           const f = finger.current;
           if (!f || f.gesture !== 'pending') return;
@@ -386,8 +387,11 @@ export function PhoneTaskRow({
       }}
       onPointerUp={(e) => {
         const f = finger.current;
+        // The click a lifted finger makes is the gesture's, not a tap; none may come, so it is only waited for briefly.
+        if (f?.gesture === 'hold') window.setTimeout(() => (swallowClick.current = false), 400);
         if (f?.gesture === 'swipe') {
           swallowClick.current = true;
+          window.setTimeout(() => (swallowClick.current = false), 400);
           if (swipeDone(e.clientX - f.x, e.currentTarget.offsetWidth)) onUpdate({ id: task.id, data: { status: 'done' } });
         }
         setDx(0);
@@ -398,13 +402,13 @@ export function PhoneTaskRow({
         stop();
       }}
       onClickCapture={(e) => {
-        if (!swallowClick.current) return;
+        if (!swallowClick.current || !e.currentTarget.contains(e.target as Node)) return;
         swallowClick.current = false;
         e.preventDefault();
         e.stopPropagation();
       }}
       // A long press on a link would open the phone's own link menu over ours.
-      onContextMenu={(e) => (e.nativeEvent as PointerEvent).pointerType !== 'mouse' && e.preventDefault()}
+      onContextMenu={(e) => e.currentTarget.contains(e.target as Node) && (e.nativeEvent as PointerEvent).pointerType !== 'mouse' && e.preventDefault()}
     >
       {dx > 0 && (
         <div className="absolute inset-0 flex items-center gap-2 bg-success pl-4 text-sm font-semibold text-success-foreground" aria-hidden="true">
@@ -419,7 +423,7 @@ export function PhoneTaskRow({
         className={cn(
           'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background py-3 transition-transform',
           dx && 'transition-none',
-          own.length > 0 && OWN_CARD,
+          own.length > 0 && cn(OWN_CARD, 'pl-3'),
           news && 'bg-warning-subtle/40'
         )}
       >

@@ -5,11 +5,10 @@ import { Archive, Check, FolderGit2, KeyRound, ListChecks, Pencil, Plus } from '
 import { Link } from 'react-router-dom';
 import { AccessLogCard, MyProjectAccess, PendingAccessRequests, ProjectAccessDialog } from './ProjectAccess';
 import { BitbucketMark, GithubMark } from './IntegrationsTab';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
 import { Textarea } from '@teamup/ui/textarea';
-import { Card, CardContent } from '@teamup/ui/card';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { projectsApi, integrationsApi, type Project } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -51,15 +50,15 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading projects…</p>;
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm text-muted-foreground">
-          A project&apos;s tasks are keyed with its key, such as <code className="rounded bg-muted px-1">PHO-12</code>. Name the
+    <div className="max-w-4xl space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="mr-auto max-w-2xl text-small text-muted-foreground">
+          A project&apos;s tasks are keyed with its key, such as <code className="rounded bg-muted px-1 font-mono text-caption">PHO-12</code>. Name the
           key in a branch, commit or pull request and it shows on the task.
         </p>
         {canManage && (
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
+          <Button onClick={() => setCreating(true)}>
+            <Plus aria-hidden="true" />
             New project
           </Button>
         )}
@@ -68,62 +67,32 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
       {canManage && <PendingAccessRequests />}
 
       {projects.length === 0 && (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            No projects yet.{canManage ? ' Make one for each product, such as Photon or Cortex.' : ''}
-          </CardContent>
-        </Card>
+        <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center">
+          <FolderGit2 className="mx-auto mb-2 size-6 text-muted-foreground" aria-hidden="true" />
+          <p className="text-sm font-semibold">No projects yet</p>
+          <p className="mt-1 text-small text-muted-foreground">{canManage ? 'Make one for each product, such as Photon or Cortex.' : 'An administrator makes them, one for each product.'}</p>
+        </div>
       )}
 
-      <ul className="space-y-3" aria-label="Projects">
-        {projects.map((p) => (
-          <li key={p.id}>
-            <Card>
-              <CardContent className="space-y-3 p-4">
-                <div className="flex flex-wrap items-start gap-2">
-                  {/* At least 15rem before the buttons share its line: with no basis it
-                      gave way first, and at 390px the name was squeezed to a sliver. */}
-                  <div className="min-w-0 flex-1 basis-60">
-                    <h3 className="flex flex-wrap items-center gap-2 font-semibold">
-                      <span className="break-anywhere">{p.name}</span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{p.key}</span>
-                    </h3>
-                    {p.description && <RichText text={p.description} flavor="markdown" className="text-sm text-muted-foreground" />}
-                    <p className="text-xs text-muted-foreground">
-                      {p.openTasks === 1 ? '1 open task' : `${p.openTasks} open tasks`}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {/* Everything, so a remembered My tasks hides none of the project's tasks. */}
-                    <Button asChild size="sm" variant="outline" aria-label={`View tasks in ${p.name}`}>
-                      <Link to={`/tasks?view=all&projects=${encodeURIComponent(p.key)}&from=project`}>
-                        <ListChecks className="mr-1 h-4 w-4" aria-hidden="true" />
-                        View tasks
-                      </Link>
-                    </Button>
-                    {canManage && (
-                      <>
-                        <Button size="sm" variant="outline" onClick={() => setManagingAccess(p)} aria-label={`Access to ${p.name}`}>
-                          <KeyRound className="mr-1 h-4 w-4" aria-hidden="true" />
-                          Access
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setChoosing(p)}>
-                          <FolderGit2 className="mr-1 h-4 w-4" aria-hidden="true" />
-                          Repositories
-                        </Button>
-                        {/* Together, so a narrow card never wraps one of them onto a line of its own. */}
-                        <span className="flex gap-1">
-                          <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                          <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}>
-                            <Archive className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
+      {/* One list, a row a project, as the task list draws its rows. */}
+      {projects.length > 0 && (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card" aria-label="Projects">
+          {projects.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-3.5 transition-colors hover:bg-accent/40">
+              <span
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-subtle font-mono text-caption font-semibold text-primary-subtle-foreground"
+                aria-hidden="true"
+              >
+                {p.key.slice(0, 4)}
+              </span>
+              {/* At least 14rem before the buttons share its line, so a phone never squeezes the name to a sliver. */}
+              <div className="min-w-0 flex-1 basis-56 space-y-1.5">
+                <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
+                  <span className="break-anywhere">{p.name}</span>
+                  <span className="rounded border border-border px-1.5 font-mono text-caption font-medium leading-5 text-muted-foreground">{p.key}</span>
+                  <span className="text-small font-normal text-muted-foreground">{p.openTasks === 1 ? '1 open task' : `${p.openTasks} open tasks`}</span>
+                </h3>
+                {p.description && <RichText text={p.description} flavor="markdown" className="text-small text-muted-foreground" />}
                 {p.repositories.length > 0 ? (
                   <ul className="flex flex-wrap gap-1.5" aria-label={`${p.name} repositories`}>
                     {p.repositories.map((r) => (
@@ -132,7 +101,7 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                           href={r.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs hover:bg-accent"
+                          className="flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium hover:bg-accent"
                         >
                           {r.provider === 'bitbucket' ? <BitbucketMark small /> : <GithubMark className="h-3 w-3 text-muted-foreground" aria-hidden="true" />}
                           {r.fullName}
@@ -144,11 +113,36 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                   <p className="text-xs text-muted-foreground">No repositories yet.</p>
                 )}
                 <MyProjectAccess project={p} userId={userId} />
-              </CardContent>
-            </Card>
-          </li>
-        ))}
-      </ul>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {/* Everything, so a remembered My tasks hides none of the project's tasks. */}
+                <Button asChild size="sm" variant="outline" aria-label={`View tasks in ${p.name}`}>
+                  <Link to={`/tasks?view=all&projects=${encodeURIComponent(p.key)}&from=project`}>
+                    <ListChecks aria-hidden="true" />
+                    View tasks
+                  </Link>
+                </Button>
+                {canManage && (
+                  <>
+                    <IconButton size="sm" label={`Access to ${p.name}`} onClick={() => setManagingAccess(p)}>
+                      <KeyRound aria-hidden="true" />
+                    </IconButton>
+                    <IconButton size="sm" label="Repositories" title={`Repositories of ${p.name}`} onClick={() => setChoosing(p)}>
+                      <FolderGit2 aria-hidden="true" />
+                    </IconButton>
+                    <IconButton size="sm" label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
+                      <Pencil aria-hidden="true" />
+                    </IconButton>
+                    <IconButton size="sm" label={`Archive ${p.name}`} onClick={() => archive(p)}>
+                      <Archive aria-hidden="true" />
+                    </IconButton>
+                  </>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <ProjectDialog open={creating} onOpenChange={setCreating} onDone={refresh} />
       <ProjectDialog open={!!editing} project={editing} onOpenChange={(o) => !o && setEditing(null)} onDone={refresh} />

@@ -21,7 +21,7 @@ import { BlockedOnDialog } from '../BlockedOnDialog';
 import { BlockerStrip } from './BlockerStrip';
 import { CommentBar, Conversation, type ConversationHandle } from './Conversation';
 import { Description, stillEditing } from './Description';
-import { FOLDED_PROPERTIES, Properties, StatusPill, type ShortcutProperty } from './Properties';
+import { FOLDED_PROPERTIES, FOLDED_ROWS, Properties, StatusPill, type ShortcutProperty } from './Properties';
 import { Kbd, TaskCrumb } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
 import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
@@ -143,7 +143,8 @@ function LoadedBody({
   }, [opened, activityData, since, user?.id]);
   // A change to something the folded panel hides unfolds it, once, so it is seen.
   const [unfoldedForNews, setUnfoldedForNews] = useState(false);
-  if (!unfoldedForNews && foldable && [...changed].some((p) => !(FOLDED_PROPERTIES as string[]).includes(p))) {
+  const foldedShows: string[] = narrowPage ? FOLDED_ROWS : FOLDED_PROPERTIES;
+  if (!unfoldedForNews && foldable && [...changed].some((p) => !foldedShows.includes(p))) {
     setUnfoldedForNews(true);
     setExpanded(true);
   }
@@ -166,7 +167,7 @@ function LoadedBody({
 
   /** A single key's property: unfolded first if the panel is folded and it is not showing. */
   const openProperty = (which: ShortcutProperty, how: 'state' | 'click') => {
-    const hidden = foldable && !expanded && !FOLDED_PROPERTIES.includes(which);
+    const hidden = foldable && !expanded && !foldedShows.includes(which);
     if (hidden) setExpanded(true);
     const go = () => {
       if (how === 'state') setOpenPicker(which);
