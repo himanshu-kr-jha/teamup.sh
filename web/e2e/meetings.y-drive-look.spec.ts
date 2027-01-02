@@ -128,6 +128,8 @@ test.describe('Drive in the round-one look', () => {
       expect(name.width).toBeGreaterThan(120);
       expect(await scrollsSideways(page)).toBe(false);
       expect((await layoutProblems(page)).problems).toEqual([]);
+      // One Share for the open folder beside its name, not two.
+      await expect(page.getByRole('main').getByRole('button', { name: /^Share\b/ })).toHaveCount(1);
       await shot(page, `laptop-1280-${theme}`);
 
       await row(page, 'Release notes 2.14.pdf').getByRole('checkbox', { name: 'Select Release notes 2.14.pdf' }).check();
