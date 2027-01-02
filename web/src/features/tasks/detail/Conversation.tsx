@@ -1,7 +1,7 @@
 import { Fragment, forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Send, Upload } from 'lucide-react';
 import { tasksApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { previewText } from '@/shared/richText/format';
@@ -65,8 +65,13 @@ export const Conversation = forwardRef<
     since?: string | null;
     /** The news was changes rather than comments: open on All, where they are. */
     changesFirst?: boolean;
+    /**
+     * A phone's page keeps the comment box in a bar at the bottom of the
+     * screen, so the conversation does not offer a second one under it.
+     */
+    docked?: boolean;
   }
->(function Conversation({ taskId, taskKey, since, changesFirst = false }, ref) {
+>(function Conversation({ taskId, taskKey, since, changesFirst = false, docked = false }, ref) {
   const queryClient = useQueryClient();
   const { on } = useWebSocket();
   const [tab, setTabState] = useState<Tab>(changesFirst ? 'all' : 'comments');
@@ -141,7 +146,7 @@ export const Conversation = forwardRef<
       initialFiles={pendingDrop}
       onDone={() => setComposing(false)}
     />
-  ) : (
+  ) : docked ? null : (
     <Button
       variant="outline"
       onClick={() => setComposing(true)}
@@ -169,7 +174,7 @@ export const Conversation = forwardRef<
           ) : (
             <CommentList taskId={taskId} comments={comments} since={since} />
           )}
-          <div className="mt-4">{box}</div>
+          {box && <div className="mt-4">{box}</div>}
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="history" className="pt-4 focus-visible:outline-none">
           {loadingHistory ? <Loading what="history" /> : <HistoryList events={events} since={since} />}
@@ -180,7 +185,7 @@ export const Conversation = forwardRef<
           ) : (
             <Everything taskId={taskId} comments={comments} events={events} since={since} />
           )}
-          <div className="mt-4">{box}</div>
+          {box && <div className="mt-4">{box}</div>}
         </TabsPrimitive.Content>
       </TabsPrimitive.Root>
     </section>
@@ -673,3 +678,62 @@ const Composer = forwardRef<
     </form>
   );
 });
+
+/**
+ * A phone's comment box: one line at the bottom of the task's page, always in
+ * reach, with @ mentions and a round send button. Attaching files stays with
+ * the full box, which a dropped file still opens in the conversation.
+ */
+export function CommentBar({ taskId }: { taskId: string }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [text, setText] = useState('');
+  const [posting, setPosting] = useState(false);
+  const ready = !!text.trim() && !posting;
+  const post = async () => {
+    if (!ready) return;
+    setPosting(true);
+    try {
+      await tasksApi.addComment(taskId, text, []);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] }),
+        queryClient.invalidateQueries({ queryKey: ['task-activities', taskId] }),
+      ]);
+      setText('');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not post that comment.'));
+    } finally {
+      setPosting(false);
+    }
+  };
+  return (
+    <form
+      data-testid="comment-bar"
+      className="flex shrink-0 items-end gap-2 border-t border-border bg-background px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void post();
+      }}
+    >
+      <div className="min-w-0 flex-1">
+        <MentionTextarea
+          value={text}
+          onValueChange={setText}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void post();
+            }
+          }}
+          placeholder="Write a comment"
+          aria-label="Comment"
+          rows={1}
+          className="max-h-32 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 text-body leading-6"
+        />
+      </div>
+      <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={!ready} aria-label="Post comment" title="Post comment">
+        <Send aria-hidden="true" />
+      </Button>
+    </form>
+  );
+}

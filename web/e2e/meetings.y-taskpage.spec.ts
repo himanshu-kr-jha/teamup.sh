@@ -454,23 +454,42 @@ test.describe('the task page', () => {
     await expect(typed).not.toContainText('Archer Archer');
   });
 
-  test('on a phone the facts fold under the description and the comments start within two screens', async ({ as }) => {
+  test('on a phone the status is a pill under the title, the facts follow as rows, and the comment bar stays at the bottom', async ({ as }) => {
     const { page } = await as('mia', { width: 390, height: 844 });
     await page.goto(`/tasks/${s.richId}`);
+    const title = page.getByRole('heading', { level: 1, name: RICH_TITLE });
+    const pill = page.getByTestId('status-pill');
+    await expect(pill.getByRole('combobox', { name: 'Status' })).toBeVisible();
     const panel = page.getByTestId('task-properties');
-    await expect(panel.getByRole('combobox', { name: 'Status' })).toBeVisible();
-    await expect(panel.getByTestId('prop-assignee')).toBeVisible();
-    await expect(panel.getByTestId('prop-due')).toBeVisible();
-    await expect(panel.getByTestId('prop-labels')).toHaveCount(0);
+    // The pill says the status, so the rows do not say it again.
+    await expect(panel.getByTestId('prop-status')).toHaveCount(0);
+    for (const id of ['prop-assignee', 'prop-priority', 'prop-due', 'prop-labels']) await expect(panel.getByTestId(id)).toBeVisible();
+    await expect(panel.getByTestId('prop-type')).toHaveCount(0);
+    // Title, then the pill, then the facts, then the description, as the board draws it.
+    const y = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!.y;
+    expect(await y(pill)).toBeGreaterThan(await y(title));
+    expect(await y(panel)).toBeGreaterThan(await y(pill));
+    expect(await y(page.getByTestId('task-description'))).toBeGreaterThan(await y(panel));
     const tabs = page.getByRole('tablist', { name: 'Comments and history' });
     const top = await page.getByTestId('task-scroll').evaluate((el) => el.getBoundingClientRect().top);
     const at = await tabs.evaluate((el) => el.getBoundingClientRect().top);
     expect(at - top).toBeLessThan(844 * 2);
-    // The panel sits under the description, the blocker over the title.
-    expect((await panel.boundingBox())!.y).toBeGreaterThan((await page.getByTestId('task-description').boundingBox())!.y);
+    // The comment bar is at the bottom of the screen and stays there as the page scrolls.
+    const bar = page.getByTestId('comment-bar');
+    await expect(bar.getByRole('textbox', { name: 'Comment' })).toBeVisible();
+    const before = (await bar.boundingBox())!;
+    expect(before.y + before.height).toBeLessThanOrEqual(844);
+    await page.getByTestId('task-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    expect((await bar.boundingBox())!.y).toBe(before.y);
     await panel.getByRole('button', { name: /^All details/ }).click();
-    await expect(panel.getByTestId('prop-labels')).toBeVisible();
+    await expect(panel.getByTestId('prop-type')).toBeVisible();
     expect((await layoutProblems(page, { phone: true })).problems).toEqual([]);
+    // It posts.
+    const words = `From the bar ${Date.now()}`;
+    await bar.getByRole('textbox', { name: 'Comment' }).fill(words);
+    await bar.getByRole('button', { name: 'Post comment' }).click();
+    await expect(page.getByTestId('task-comment').filter({ hasText: words })).toBeVisible();
+    await expect(bar.getByRole('textbox', { name: 'Comment' })).toHaveValue('');
   });
 
   test('screenshots of the task page and the quick look', async ({ as }) => {

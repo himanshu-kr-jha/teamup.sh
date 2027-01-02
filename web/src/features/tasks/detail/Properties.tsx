@@ -57,6 +57,12 @@ export interface PropertiesProps {
   onExpandedChange?: (expanded: boolean) => void;
   /** The properties somebody changed since you last opened the task: status, assignee, due... */
   changed?: ReadonlySet<string>;
+  /**
+   * A phone's page: the status is a pill under the title, so the rows leave it
+   * out, and the facts are plain rows with lines between them, not a card.
+   * Folded, they show the assignee, priority, due date, labels and branch.
+   */
+  rows?: boolean;
 }
 
 /**
@@ -75,6 +81,7 @@ export function Properties({
   expanded = true,
   onExpandedChange,
   changed,
+  rows = false,
 }: PropertiesProps) {
   const lit = (which: string) => !!changed?.has(which);
   const mayChange = task.can?.edit !== false;
@@ -99,7 +106,7 @@ export function Properties({
     </PropertyRow>
   );
   const due = (
-    <PropertyRow label="Due date" testId="prop-due" key="due" changed={lit('due')}>
+    <PropertyRow label={rows ? 'Due' : 'Due date'} testId="prop-due" key="due" changed={lit('due')}>
       <DueValue dueDate={task.dueDate} status={task.status} mayChange={mayChange} saving={saving} onChange={(dueDate) => update({ dueDate })} />
     </PropertyRow>
   );
@@ -167,6 +174,30 @@ export function Properties({
   }
   const hiddenCount = rest.length + second.length + third.length;
 
+  if (rows) {
+    const branch = third.find((n) => (n as { key?: string }).key === 'development');
+    const first = [assignee, ...rest.slice(0, 1), due, ...rest.slice(1), ...(branch ? [branch] : [])];
+    const others = [...second, ...third.filter((n) => n !== branch)];
+    return (
+      <section aria-label="Details" className="text-foreground [&>div>div>span:first-child]:text-sm [&>div>div]:mx-0 [&>div>div]:min-h-12 [&>div>div]:grid-cols-[6.75rem_minmax(0,1fr)] [&>div>div]:items-center [&>div>div]:rounded-none [&>div>div]:border-b [&>div>div]:border-border [&>div>div]:px-0 [&>div>div]:py-1.5 [&>div>div>span:first-child]:pt-0" data-testid="task-properties">
+        <div>{first}</div>
+        {!showFolded && <div>{others}</div>}
+        {foldable && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onExpandedChange?.(!expanded)}
+            aria-expanded={expanded}
+            className="-mx-2 mt-1 gap-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+          >
+            {expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+            {expanded ? 'Fewer details' : `All details (${others.length} more)`}
+          </Button>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Details" className="rounded-lg border border-border bg-card px-3 py-2 text-card-foreground" data-testid="task-properties">
       <div className="space-y-0.5">
@@ -205,6 +236,73 @@ export function Properties({
 
 function Divider() {
   return <div className="-mx-3 my-1.5 h-px bg-border" aria-hidden="true" />;
+}
+
+/** How a status pill is tinted: its own colour, quiet, with the word in the strong shade. */
+const PILL_TONE: Record<Status, string> = {
+  todo: 'border-border bg-muted text-foreground',
+  in_progress: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
+  in_review: 'border-info/40 bg-info-subtle text-info-subtle-foreground',
+  blocked: 'border-destructive/40 bg-destructive-subtle text-destructive-subtle-foreground',
+  done: 'border-success/40 bg-success-subtle text-success-subtle-foreground',
+};
+
+/**
+ * The status as a pill under a phone page's title: the first thing somebody
+ * looks for, and changed with one tap.
+ */
+export function StatusPill({
+  task,
+  update,
+  onBlock,
+  open,
+  onOpenChange,
+  changed = false,
+}: {
+  task: TaskDetail;
+  update: (change: TaskChange) => void;
+  onBlock: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  changed?: boolean;
+}) {
+  const status = task.status as Status;
+  return (
+    <div data-testid="status-pill" data-changed={changed ? '' : undefined}>
+      <Select
+        value={status}
+        onValueChange={(v) => (v === 'blocked' && task.status !== 'blocked' ? onBlock() : update({ status: v as Status }))}
+        open={open}
+        onOpenChange={onOpenChange}
+        disabled={task.can?.edit === false}
+      >
+        <SelectTrigger
+          aria-label="Status"
+          {...shortcutHint('task.status', 'Change the status')}
+          className={cn(
+            'h-9 w-auto gap-1.5 rounded-full border px-3.5 text-sm font-semibold shadow-none disabled:opacity-100 [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-80',
+            PILL_TONE[status]
+          )}
+        >
+          <span className="flex items-center gap-1.5">
+            <StatusMark status={status} className="text-current" />
+            {STATUS_LABEL[status]}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          {STATUSES.map((s) => (
+            <SelectItem key={s} value={s}>
+              <span className="flex items-center gap-2">
+                <StatusMark status={s} />
+                {STATUS_LABEL[s]}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {changed && <span className="sr-only">Status changed since you last looked</span>}
+    </div>
+  );
 }
 
 function StatusValue({
