@@ -3,6 +3,9 @@ import preset from '@teamup/ui/tailwind-preset';
 
 export default {
   presets: [preset],
+  // A hover style only where there is a pointer that hovers: on a touch screen a tap
+  // otherwise leaves it stuck on the row until the next tap somewhere else.
+  future: { hoverOnlyWhenSupported: true },
   // The pieces in packages/ui use classes too, and Tailwind only makes the ones it finds.
   content: ['./src/**/*.{ts,tsx}', './packages/ui/src/**/*.{ts,tsx}'],
   theme: {
