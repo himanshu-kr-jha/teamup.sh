@@ -345,7 +345,7 @@ export function MessageBubble({
       className={
         bubble
           ? cn('-top-5 coarse:self-end', isOwn ? 'right-0 coarse:order-first' : 'left-0')
-          : '-top-3.5 right-5 coarse:absolute coarse:right-1 coarse:top-0'
+          : '-top-3.5 right-5 coarse:absolute coarse:right-2.5 coarse:top-0'
       }
       sheet={{ open: sheetOpen, setOpen: setSheetOpen }}
       onReact={(emoji) => onToggleReaction(message.id, emoji, message.reactions)}
@@ -363,7 +363,9 @@ export function MessageBubble({
       <time dateTime={message.createdAt}>{time}</time>
       {message.editedAt && !deleted && <span>· edited</span>}
       {/* Only the sender is told whether it landed; showing it to everybody would just be noise. */}
-      {isOwn && !deleted && (
+      {/* A phone's channel says it in words, as the board does: "11:24 · Read by 6". */}
+      {isOwn && !deleted && phone && !bubble && !!message.readCount && <span>· Read by {message.readCount}</span>}
+      {isOwn && !deleted && !(phone && !bubble && message.readCount) && (
         <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'} className="inline-flex">
           {message.readCount ? (
             <CheckCheck className="size-3.5 text-primary" aria-label="Read" />
@@ -517,14 +519,15 @@ export function MessageBubble({
     </div>
   ) : (
     <div className="relative shrink-0">
-      <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} className="size-9" />
-      <PresenceDot status={status} note={note} className="absolute -bottom-0.5 -right-0.5" />
+      <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} className="size-9 coarse:max-sm:size-[34px]" />
+      {/* A channel's rows carry no presence, as the board draws them; a two-person bubble does. */}
+      {bubble && <PresenceDot status={status} note={note} className="absolute -bottom-0.5 -right-0.5" />}
     </div>
   );
 
   const authorName = (
     <span data-testid="message-author" className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-semibold text-foreground">{bot ? bot.name : message.userName}</span>
+      <span className="truncate font-semibold text-foreground">{bot ? bot.name : isOwn && phone && !bubble ? 'You' : message.userName}</span>
       {bot && (
         <Badge variant="outline" className="px-1.5 py-0 text-tiny font-semibold uppercase tracking-wide">
           Bot

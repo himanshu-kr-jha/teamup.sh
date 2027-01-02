@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { TaskStatusIcon } from '@teamup/ui/status-icon';
@@ -41,9 +42,18 @@ function TaskCard({ taskKey }: { taskKey: string }) {
     retry: false,
     staleTime: 60_000,
   });
+  const ref = useRef<HTMLAnchorElement>(null);
+  // A card arriving grows the message after the conversation has been scrolled
+  // to its newest; said as a picture finishing would be, so the list keeps the
+  // newest in sight.
+  const shown = !!data?.title;
+  useEffect(() => {
+    if (shown) ref.current?.dispatchEvent(new Event('load'));
+  }, [shown]);
   if (!data?.title) return null;
   return (
     <Link
+      ref={ref}
       to={`/tasks/${data.key ?? taskKey}`}
       data-testid="task-card"
       className={cn(

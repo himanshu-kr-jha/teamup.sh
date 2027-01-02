@@ -1,3 +1,4 @@
+import { useUIStore } from '@/shared/store';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { buttonVariants } from '@teamup/ui/button';
@@ -46,8 +47,10 @@ function ActivityBell() {
 export function Header() {
   const hasMailbox = useHasMailbox();
   const wide = useIsWide();
-  // Mounted only on a phone, so the sidebar's search box is the only one on a computer.
-  if (wide) return null;
+  const fullScreen = useUIStore((s) => s.fullScreenPage);
+  // Mounted only on a phone, so the sidebar's search box is the only one on a computer,
+  // and not over a page that takes the whole screen, such as an open conversation.
+  if (wide || fullScreen) return null;
   return (
     // z-50, above the page: sticky positioning makes this a stacking context,
     // so the search results inside it could never rise above their parent

@@ -107,6 +107,7 @@ export function ChatPage() {
   const focusView = useUIStore((s) => s.focusView);
   const setFocusView = useUIStore((s) => s.setFocusView);
   const [showListInFocus, setShowListInFocus] = useState(false);
+  const setFullScreenPage = useUIStore((s) => s.setFullScreenPage);
   const { activity: activityUnread, chats: unreadChats } = useFrameCounts();
   const params = useParams<{ channelId?: string }>();
   // A message found by search, or linked to: /chat/:channelId?message=<id>.
@@ -154,6 +155,13 @@ export function ChatPage() {
   }, []);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelId = params.channelId || activeChannelId;
+  // On a phone an open conversation takes the whole screen: its own back
+  // button, no top bar and no tabs, as the board draws it.
+  const conversationFullScreen = narrowComposer && !!channelId && !showSidebar;
+  useEffect(() => {
+    setFullScreenPage(conversationFullScreen);
+    return () => setFullScreenPage(false);
+  }, [conversationFullScreen, setFullScreenPage]);
 
   // Fetch channels
   const { data: channelsResponse, isLoading: channelsLoading, dataUpdatedAt: channelsUpdatedAt } = useQuery({
@@ -1484,7 +1492,7 @@ export function ChatPage() {
             </div>
           ) : (
           <>
-          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4">
+          <header className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4">
             <IconButton
               label="Back to conversations"
               className="lg:hidden max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-[1.375rem]"
@@ -1835,7 +1843,7 @@ export function ChatPage() {
             onSubmit={handleSend}
             className={cn(
               'relative shrink-0',
-              narrowComposer ? 'border-t border-border px-2.5 pb-2 pt-2' : 'px-5 pb-1',
+              narrowComposer ? 'border-t border-border px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2' : 'px-5 pb-1',
               focusView && 'lg:px-[max(1.25rem,calc(50%-410px))]'
             )}
           >

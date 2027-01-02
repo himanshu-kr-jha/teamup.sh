@@ -147,9 +147,9 @@ export function ThreadPanel({
       aria-labelledby="thread-heading"
       className="absolute inset-0 z-20 flex flex-col bg-background lg:static lg:z-auto lg:w-96 lg:shrink-0 lg:border-l lg:border-border"
     >
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border pl-4 pr-2">
+      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border pl-4 pr-2 max-lg:h-14">
         <div className="min-w-0 flex-1">
-          <h2 id="thread-heading" className="text-body font-semibold leading-tight">Thread</h2>
+          <h2 id="thread-heading" className="text-body font-bold leading-tight">Thread</h2>
           <p className="truncate text-caption text-muted-foreground">{where ? `${where} · ${count}` : count}</p>
         </div>
         <IconButton label="Close thread" onClick={onClose}>
