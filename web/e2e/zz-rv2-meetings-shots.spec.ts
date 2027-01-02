@@ -73,3 +73,15 @@ for (const v of VIEWS) {
     await page.screenshot({ path: `${DIR}/app-${v.tag}-notes.png` });
   });
 }
+
+test('the event box of the meeting on now has Join now in sight, above the guests', async ({ as }) => {
+  const s = await as(MIA, { width: 1280, height: 800 });
+  await s.page.goto('/meetings');
+  await s.page.getByRole('main').getByRole('button', { name: /^Platform sync/ }).first().click();
+  const box = s.page.getByTestId('event-box');
+  const join = box.getByRole('button', { name: 'Join now' });
+  await expect(join).toBeInViewport();
+  const guests = box.getByText('Guests', { exact: true });
+  if (await guests.count()) expect((await join.boundingBox())!.y).toBeLessThan((await guests.first().boundingBox())!.y);
+  await s.page.screenshot({ path: `${DIR}/app-1280-light-event-live.png` });
+});

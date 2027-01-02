@@ -454,7 +454,9 @@ function EventBlock({
   // A second line fits from half an hour; a shorter block says the state beside the name.
   const stateLine = length >= 40;
   // The time when there is room for it: the start on half an hour, the range from 45 minutes.
-  const showTime = length >= 30 && columns === 1 && !(inviteStateOf(item) && !stateLine);
+  // A day is wide enough for two side by side to keep their time and a second line of name.
+  const roomFor = columns === 1 || (roomy && columns === 2);
+  const showTime = length >= 30 && roomFor && !(inviteStateOf(item) && !stateLine);
   const finished =
     (item.status === 'ended' &&
       !(item.source === 'meeting' && meetingStillOn({ status: item.status, scheduledEnd: item.endsAt }, new Date()))) ||
@@ -494,7 +496,7 @@ function EventBlock({
           // A block of an hour or more has room for a long name on two lines, as on the board.
           className={cn(
             'min-w-[4ch] font-semibold',
-            length >= 60 && columns === 1 ? 'line-clamp-2 break-words' : 'truncate',
+            length >= 60 && roomFor ? 'line-clamp-2 break-words' : 'truncate',
             inviteState === 'declined' && 'line-through'
           )}
         >

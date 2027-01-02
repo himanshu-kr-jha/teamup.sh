@@ -325,11 +325,6 @@ export function EventDialog({
             )}
           </div>
 
-          {/* Guests from outside, for a meeting that is still to come or on. */}
-          {own && item.source === 'meeting' && item.callId && (item.status === 'scheduled' || item.status === 'active' || stillOn) && !missed && (
-            <GuestAccess callId={item.callId} title={item.title} />
-          )}
-
           {confirming && !series ? (
             <DialogFooter className="mt-1 flex-row flex-wrap items-center gap-2 sm:justify-end">
               <p className="mr-auto w-full self-center text-small sm:w-auto">
@@ -411,6 +406,12 @@ export function EventDialog({
                 )}
               </div>
             )
+          )}
+
+          {/* Guests from outside, for a meeting that is still to come or on: under the board's
+              row of actions, so Join stays in sight however long this runs. */}
+          {own && item.source === 'meeting' && item.callId && (item.status === 'scheduled' || item.status === 'active' || stillOn) && !missed && (
+            <GuestAccess callId={item.callId} title={item.title} />
           )}
         </DialogContent>
       </Dialog>

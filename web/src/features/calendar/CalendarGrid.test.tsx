@@ -95,4 +95,11 @@ describe('the grid, as on the boards', () => {
     expect(chip.className).toContain('--calendar-leave-subtle');
     expect(host!.querySelector('[data-testid="due-row"]')).toBeNull();
   });
+
+  it('gives two meetings side by side in a day their time and room for a long name', () => {
+    render({ items: [meeting('Release 2.14 check', [11, 0], [12, 0]), meeting('Platform sync', [11, 30], [12, 30])] });
+    const b = block('Release 2.14 check');
+    expect(b.textContent).toContain('11:00 – 12:00');
+    expect(b.querySelector('[data-testid="event-name"]')!.className).toContain('line-clamp-2');
+  });
 });
