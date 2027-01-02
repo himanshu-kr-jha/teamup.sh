@@ -13,6 +13,10 @@ export const activity = (page: Page): Locator => page.getByRole('link', { name: 
 /** The notifications listed on the Activity page, under whichever tab is chosen. */
 export const activityList = (page: Page): Locator => page.getByRole('tabpanel');
 
+/** One notification on the Activity page, the row that opens it (not its Dismiss). */
+export const activityItem = (page: Page, text: string | RegExp): Locator =>
+  activityList(page).locator('[data-activity-item]').filter({ hasText: text });
+
 /** Opens the Activity page the way a person does, from the frame. */
 export async function openActivity(page: Page) {
   await activity(page).click();

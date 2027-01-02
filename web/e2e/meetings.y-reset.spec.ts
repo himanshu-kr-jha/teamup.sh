@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures';
-import { activity } from './support/frame';
+import { activityItem, openActivity } from './support/frame';
 import { Api } from './support/api';
 import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
@@ -140,8 +140,8 @@ test.describe('forgotten password', () => {
 
     const olivia = await as('owner');
     await olivia.page.goto('/chat');
-    await activity(olivia.page).click();
-    const note = olivia.page.getByRole('button', { name: new RegExp(`${RITA.name} forgot their password`) });
+    await openActivity(olivia.page);
+    const note = activityItem(olivia.page, `${RITA.name} forgot their password`);
     await expect(note).toBeVisible({ timeout: 15_000 });
     await expect(note).toContainText('Mail is not set up, so no reset link could be emailed.');
     await note.click();
