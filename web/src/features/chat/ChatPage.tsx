@@ -289,12 +289,20 @@ export function ChatPage() {
    * vanish the moment it is marked read.
    */
   const [newLine, setNewLine] = useState<{ channelId: string; id?: string } | null>(null);
-  const unreadOnOpen = channels.find((c: any) => c.id === channelId)?.unreadCount as number | undefined;
+  // The count is taken the moment the conversation opens: coming back to one
+  // whose messages are already here, it is marked read at once, while the
+  // fresh copy of its messages is still on its way.
+  const unreadNow = channels.find((c: any) => c.id === channelId)?.unreadCount as number | undefined;
+  const [unreadOnOpen, setUnreadOnOpen] = useState<{ channelId: string; count: number } | null>(null);
+  if (channelId && unreadNow !== undefined && unreadOnOpen?.channelId !== channelId) {
+    setUnreadOnOpen({ channelId, count: unreadNow });
+  }
+  const openCount = unreadOnOpen?.channelId === channelId ? unreadOnOpen.count : undefined;
   useEffect(() => {
     if (!channelId || newLine?.channelId === channelId) return;
-    if (messagesFetching || unreadOnOpen === undefined) return;
-    setNewLine({ channelId, id: firstNewMessageId(messages, unreadOnOpen, user?.id) });
-  }, [channelId, newLine?.channelId, messagesFetching, unreadOnOpen, messages, user?.id]);
+    if (messagesFetching || openCount === undefined) return;
+    setNewLine({ channelId, id: firstNewMessageId(messages, openCount, user?.id) });
+  }, [channelId, newLine?.channelId, messagesFetching, openCount, messages, user?.id]);
   const newLineId = newLine?.channelId === channelId ? newLine.id : undefined;
 
   const loadOlder = useCallback(async () => {
