@@ -73,10 +73,13 @@ export function MemberRow({
           <PresenceDot status={status} className="absolute -bottom-0.5 -right-0.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="break-words font-semibold leading-snug">{u.name}</p>
+          <p className="break-words font-semibold leading-snug lg:truncate" title={u.name}>{u.name}</p>
           {/* One line, as the Settings board draws it: the address they sign in with, then their company role. The
               recovery email of somebody on a work address is its title. */}
-          <p className="break-anywhere text-small text-muted-foreground" title={u.workAddress ? `Recovery email ${u.email}` : undefined}>
+          <p
+            className="break-anywhere text-small text-muted-foreground lg:truncate lg:[overflow-wrap:normal] lg:[&_span]:inline"
+            title={u.workAddress ? `Recovery email ${u.email}` : undefined}
+          >
             {u.workAddress ? (
               <EmailAddress value={u.workAddress} testId="member-work-address" />
             ) : (

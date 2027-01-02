@@ -353,7 +353,8 @@ function MembersTab({
       <div className="space-y-4">
         {users.length > 0 && (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative min-w-0 flex-1 sm:min-w-64">
+            {/* The search, the three filters and the count share one line on a laptop (Settings board). */}
+            <div className="relative min-w-0 flex-1 sm:min-w-48 lg:max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
                 ref={searchRef}
@@ -372,7 +373,7 @@ function MembersTab({
             <div className="flex gap-2">
               {teamNames.length > 0 && (
                 <Select value={filter.team || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, team: v === ANY ? '' : v }))}>
-                  <SelectTrigger className="w-full sm:w-44" aria-label="Team">
+                  <SelectTrigger className="w-full sm:w-auto sm:min-w-32" aria-label="Team">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -384,7 +385,7 @@ function MembersTab({
                 </Select>
               )}
               <Select value={filter.role || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, role: v === ANY ? '' : v }))}>
-                <SelectTrigger className="w-full sm:w-36" aria-label="Role">
+                <SelectTrigger className="w-full sm:w-auto sm:min-w-28" aria-label="Role">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -398,7 +399,7 @@ function MembersTab({
                 value={filter.status || ANY}
                 onValueChange={(v) => setFilter((f) => ({ ...f, status: v === ANY ? '' : (v as MemberFilter['status']) }))}
               >
-                <SelectTrigger className="w-full sm:w-36" aria-label="Status">
+                <SelectTrigger className="w-full sm:w-auto sm:min-w-32" aria-label="Status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

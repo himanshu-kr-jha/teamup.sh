@@ -587,6 +587,13 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 
   const fields = (
     <>
+      {addresses.length === 1 && !gone && !inShared && (
+        // One address to send from: said, not chosen, so it is clear who the mail comes from (MailCompose board).
+        <div data-testid="compose-from" className="flex min-h-10 items-center gap-x-2 border-b border-border px-3 py-1">
+          <span className="w-10 shrink-0 text-small text-muted-foreground">From</span>
+          <span className="min-w-0 flex-1 truncate px-1 text-body">{addresses[0]}</span>
+        </div>
+      )}
       {(addresses.length > 1 || gone || inShared) && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-2 border-b border-border px-3 py-1">
           <label htmlFor={`from-${key}`} className="w-10 shrink-0 text-small text-muted-foreground">
@@ -747,8 +754,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       Send
       {/* The key that sends, said on the button on a laptop (MailCompose board), where the window is wide enough
           for it and all the tools beside it. */}
-      {laptop && shown === 'expanded' && (
-        <span aria-hidden="true" className="ml-1 hidden text-caption font-normal opacity-70 xl:inline">
+      {laptop && (
+        <span aria-hidden="true" className="ml-1 text-caption font-normal opacity-70">
           {IS_MAC ? '⌘ Enter' : 'Ctrl+Enter'}
         </span>
       )}
@@ -798,11 +805,13 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           {dropBox}
         </div>
         {notes}
+        {/* Attach and Drive first, then the formatting, as the PhoneMailWrite board has it. */}
         <div className="flex shrink-0 items-center gap-0.5 border-t border-border bg-card px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1">
+          {tools}
+          <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
             <FormatBar editor={editor} />
           </div>
-          {tools}
           {discardButton}
         </div>
         {fileInput}
@@ -813,7 +822,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   }
 
   return (
-    <PanelFrame w={w} shown={shown} title={title} onClose={close} locked={sending}>
+    <PanelFrame w={w} shown={shown} title={title} onClose={close} locked={sending} saved={<SavedMark w={w} />}>
       <div className="relative min-h-[14rem] flex-1 overflow-y-auto overscroll-contain" {...dropProps}>
         {fields}
         {editorEl}
@@ -827,7 +836,6 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           <FormatBar editor={editor} className="min-w-0 flex-1" />
         </div>
         {tools}
-        <SavedMark w={w} />
         {discardButton}
       </div>
       {fileInput}
@@ -878,6 +886,7 @@ function PanelFrame({
   title,
   onClose,
   locked,
+  saved,
   children,
 }: {
   w: ComposeWin;
@@ -885,6 +894,7 @@ function PanelFrame({
   title: string;
   onClose: () => void;
   locked?: boolean;
+  saved?: ReactNode;
   children: ReactNode;
 }) {
   const { patch } = useCompose.getState();
@@ -904,7 +914,7 @@ function PanelFrame({
           ? 'h-10 w-64'
           : shown === 'expanded'
             ? 'h-[min(46rem,calc(100dvh-5rem))] w-[min(54rem,calc(100vw-3rem))]'
-            : 'max-h-[calc(100dvh-5rem)] min-h-[min(34rem,calc(100dvh-5rem))] w-[30rem]'
+            : 'max-h-[calc(100dvh-5rem)] min-h-[min(38.75rem,calc(100dvh-5rem))] w-[35rem]'
       )}
     >
       <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border pl-1 pr-1">
@@ -915,9 +925,11 @@ function PanelFrame({
             onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}
             className="h-9 w-full min-w-0 justify-start px-2 font-semibold"
           >
-            <span className="truncate">{min && subject ? subject : title}</span>
+            {/* The message's subject once it has one (MailCompose board); the panel keeps its name. */}
+            <span className="truncate">{subject || title}</span>
           </Button>
         </h2>
+        {!min && saved}
         <IconButton label={w.minimized ? 'Restore' : 'Minimize'} size="sm" className="text-muted-foreground" onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}>
           <Minus aria-hidden="true" />
         </IconButton>

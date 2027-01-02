@@ -432,7 +432,7 @@ export function ItemRow({
           {when}
         </div>
       )}
-      <div role="gridcell" className={cn('hidden text-muted-foreground lg:block', cells ? 'truncate text-left' : 'text-right tabular-nums')}>
+      <div role="gridcell" className={cn('hidden truncate text-left text-muted-foreground lg:block', !cells && 'tabular-nums')}>
         {size}
       </div>
       <div role="gridcell" className="flex items-center justify-end">
@@ -522,7 +522,7 @@ export function ListHeader({
   second = 'Owner',
   third = 'Modified',
   last = 'Size',
-  lastAlign = 'right',
+  lastAlign = 'left',
   sort,
   onSort,
   allSelected,

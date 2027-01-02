@@ -303,7 +303,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     const fresh = unique('From the orders desk');
     const customer = `customer-${Date.now().toString(36)}@outside.test`;
     await page.getByRole('button', { name: 'New email', exact: true }).click();
-    const newPanel = page.getByRole('dialog', { name: 'New message' });
+    const newPanel = page.getByRole('dialog', { name: 'New email' });
     await expect(newPanel).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'From', exact: true }).locator('option:checked')).toContainText(ORDERS);
     const to = page.getByRole('combobox', { name: 'To', exact: true });
@@ -329,7 +329,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     await folder(reader.page, 'Orders').click();
     await expect(reader.page.getByText('Read only', { exact: true })).toBeVisible();
     await reader.page.getByRole('button', { name: 'New email', exact: true }).click();
-    await expect(reader.page.getByRole('dialog', { name: 'New message' })).toBeVisible();
+    await expect(reader.page.getByRole('dialog', { name: 'New email' })).toBeVisible();
     await expect(reader.page.getByRole('combobox', { name: 'From', exact: true }).locator('option', { hasText: ORDERS })).toHaveCount(0);
     await shot(reader.page, 'laptop-light-read-only');
     await mia.put(`/mail/admin/shared/${(rowsOf(await mia.get('/mail/admin/shared')).find((r) => r.address === ORDERS))!.id}/grants`, [{ teamId, role: 'reply' }]);

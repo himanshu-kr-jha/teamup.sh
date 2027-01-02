@@ -102,12 +102,47 @@ describe('a row on a laptop (MailMain board)', () => {
     expect(tools).not.toBeNull();
     expect(tools.closest('a')).toBeNull();
     const button = (name: string) => Array.from(tools.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === name)!;
+    expect(button('Archive').getAttribute('title')).toBe('Archive · E');
+    expect(button('Move to trash').getAttribute('title')).toBe('Move to trash · #');
+    expect(button('Mark read').getAttribute('title')).toBe('Mark read · Shift+I');
     await click(button('Archive'));
     expect(onArchive).toHaveBeenCalledWith('t1');
     await click(button('Move to trash'));
     expect(onTrash).toHaveBeenCalledWith('t1');
     await click(button('Mark read'));
     expect(onMark).toHaveBeenCalledWith('t1', true);
+  });
+});
+
+describe('the subject line (MailMain and PhoneMail boards)', () => {
+  it('runs the subject and the start of the mail on as one line on a laptop, cut once at its end, with the clip outside it', async () => {
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[{ id: 't2', subject: 'Release notes', from: [{ name: 'Mia Kapoor', address: 'mia@outside.test' }], snippet: 'Final draft', receivedAt: new Date().toISOString(), unread: true, hasAttachments: true, count: 1 }]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={() => undefined}
+        />
+      </MemoryRouter>
+    );
+    const line = document.querySelector('[data-testid="mail-row-line"]')!;
+    expect(line.textContent).toContain('Release notes');
+    expect(line.textContent).toContain('Final draft');
+    // One cut for both on a laptop, none that holds the subject to part of the row.
+    expect(line.className).toContain('lg:truncate');
+    expect(line.innerHTML).not.toContain('max-w-[70%]');
+    // The snippet is written once, so it is read once.
+    expect(document.body.textContent!.split('Final draft').length - 1).toBe(1);
+    expect(line.querySelector('svg')).toBeNull();
   });
 });
 

@@ -215,25 +215,26 @@ function Row({
                 {rowTime(item.receivedAt)}
               </span>
             </span>
-            {/* On a laptop the subject and the start of the mail share one line, so more rows show (MailMain board). */}
-            <span className="flex min-w-0 flex-col lg:flex-row lg:items-center lg:gap-1">
-            <span className={cn('block truncate text-small lg:max-w-[70%] lg:shrink-0', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>
-              {subjectLine(item.subject)}
-            </span>
-            {item.snippet && (
-              <span aria-hidden="true" className="hidden text-small text-muted-foreground lg:inline">
-                ·
+            {/* On a phone the subject and the start of the mail are two lines (PhoneMail board); on a laptop they run on
+                as one line, cut once at its end, so more rows show (MailMain board). The clip stays outside the cut. */}
+            <span className="flex min-w-0 items-end gap-2 lg:items-center lg:gap-1.5">
+              <span data-testid="mail-row-line" className="flex min-w-0 flex-1 flex-col text-small lg:block lg:truncate">
+                <span className={cn('truncate lg:inline', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>{subjectLine(item.subject)}</span>
+                {item.snippet && (
+                  <>
+                    <span aria-hidden="true" className="hidden text-muted-foreground lg:inline">
+                      {' \u00b7 '}
+                    </span>
+                    <span className="truncate text-muted-foreground lg:inline">{item.snippet}</span>
+                  </>
+                )}
               </span>
-            )}
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-small text-muted-foreground">{item.snippet}</span>
               {item.hasAttachments && (
                 <>
-                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Paperclip className="mb-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground lg:mb-0" aria-hidden="true" />
                   <span className="sr-only">{attachmentNote(item)}</span>
                 </>
               )}
-            </span>
             </span>
           </span>
         </Link>
@@ -259,17 +260,17 @@ function Row({
           className="absolute right-3 top-2 hidden items-center gap-0.5 rounded-md bg-background/95 opacity-0 shadow-raised transition-opacity duration-fast focus-within:opacity-100 group-hover/row:opacity-100 lg:flex"
         >
           {offersArchive(folder) && (
-            <IconButton label="Archive" size="sm" className="size-8 text-muted-foreground" onClick={() => onArchive(item.id)}>
+            <IconButton label="Archive" title="Archive · E" size="sm" className="size-8 text-muted-foreground" onClick={() => onArchive(item.id)}>
               <Archive aria-hidden="true" />
             </IconButton>
           )}
           {onTrash && folder !== 'trash' && folder !== 'sent' && (
-            <IconButton label="Move to trash" size="sm" className="size-8 text-muted-foreground" onClick={() => onTrash(item.id)}>
+            <IconButton label="Move to trash" title="Move to trash · #" size="sm" className="size-8 text-muted-foreground" onClick={() => onTrash(item.id)}>
               <Trash aria-hidden="true" />
             </IconButton>
           )}
           {onMark && (
-            <IconButton label={item.unread ? 'Mark read' : 'Mark unread'} size="sm" className="size-8 text-muted-foreground" onClick={() => onMark(item.id, item.unread)}>
+            <IconButton label={item.unread ? 'Mark read' : 'Mark unread'} title={item.unread ? 'Mark read · Shift+I' : 'Mark unread · Shift+U'} size="sm" className="size-8 text-muted-foreground" onClick={() => onMark(item.id, item.unread)}>
               {item.unread ? <MailOpen aria-hidden="true" /> : <Mail aria-hidden="true" />}
             </IconButton>
           )}

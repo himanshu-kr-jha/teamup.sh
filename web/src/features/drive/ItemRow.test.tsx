@@ -38,6 +38,20 @@ describe('ItemRow on a laptop', () => {
     expect(cells).toContain('412 KB');
   });
 
+  it('lines the size up on the left under its heading, as the Drive board draws it', async () => {
+    const host = await render(
+      <div role="grid">
+        <ListHeader />
+        <ItemRow item={driveItem({ ownerName: 'Alice Archer' })} actions={everything()} />
+      </div>
+    );
+    const size = Array.from(host.querySelectorAll('[role="gridcell"]')).find((c) => c.textContent?.trim() === '412 KB')!;
+    expect(size.className).toContain('text-left');
+    expect(size.className).not.toContain('text-right');
+    const heading = Array.from(host.querySelectorAll('[role="columnheader"]')).find((c) => c.textContent?.trim().startsWith('Size'))!;
+    expect(heading.className).not.toContain('justify-end');
+  });
+
   it('says You for what the person owns, and when it changed in full, as the board draws it', async () => {
     useAuthStore.setState({ user: { ...(useAuthStore.getState().user ?? ({} as never)), id: 'me', name: 'Asha Patel' } as never });
     const today = new Date();

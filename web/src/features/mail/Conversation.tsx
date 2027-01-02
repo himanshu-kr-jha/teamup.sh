@@ -4,7 +4,7 @@ import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuthStore } from '@/shared/store/authStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, OctagonAlert, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { Badge } from '@teamup/ui/badge';
@@ -263,13 +263,13 @@ export function ActionBar({ folder, actions, back, position }: { folder: FolderK
       {back}
       <span className="flex-1 lg:hidden" />
       {offersArchive(folder) && (
-        <Button variant="ghost" size="sm" className={btn} aria-label="Archive" title="Archive" onClick={actions.archive}>
+        <Button variant="ghost" size="sm" className={btn} aria-label="Archive" title="Archive · E" onClick={actions.archive}>
           <Archive aria-hidden="true" />
           <span className={word}>Archive</span>
         </Button>
       )}
       {folder !== 'trash' && offersMoves(folder) && (
-        <Button variant="ghost" size="sm" className={btn} aria-label="Move to trash" title="Move to trash" onClick={actions.trash}>
+        <Button variant="ghost" size="sm" className={btn} aria-label="Move to trash" title="Move to trash · #" onClick={actions.trash}>
           <Trash aria-hidden="true" />
           <span className={word}>Trash</span>
         </Button>
@@ -283,7 +283,7 @@ export function ActionBar({ folder, actions, back, position }: { folder: FolderK
         folder !== 'sent' &&
         folder !== 'drafts' && (
           <Button variant="ghost" size="sm" className={btn} aria-label="Report spam" title="Report spam" onClick={actions.spam}>
-            <MailX aria-hidden="true" />
+            <OctagonAlert aria-hidden="true" />
             <span className={word}>Spam</span>
           </Button>
         )
@@ -579,7 +579,7 @@ export function Conversation({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-4xl px-4 py-4 lg:px-6 lg:py-5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="min-w-0 break-words text-section font-bold lg:text-page" title={subject}>
+            <h2 className="min-w-0 break-words text-section font-bold" title={subject}>
               {subject}
             </h2>
             {data && <Badge variant="secondary">{shared ? here?.name || here?.address : folderLabel(folder, here?.otherFolders)}</Badge>}

@@ -280,7 +280,7 @@ describe('the blob ids a save answers with', () => {
 
 describe('the title of a message', () => {
   it('says what is being written', () => {
-    expect(composeTitle({})).toBe('New message');
+    expect(composeTitle({})).toBe('New email');
     expect(composeTitle({ inReplyTo: '<a@x>' })).toBe('Reply');
     expect(composeTitle({ forwardOf: 'm1' })).toBe('Forward');
     expect(composeTitle({ inReplyTo: '<a@x>', forwardOf: 'm1' })).toBe('Forward');
