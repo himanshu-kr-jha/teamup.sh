@@ -98,6 +98,19 @@ describe('SettingsShell', () => {
     }
   });
 
+  it('says a section’s current value on its row of the phone list, as the PhoneSettings board has it', async () => {
+    await render(
+      <MemoryRouter>
+        <SettingsShell page="settings" tab={null} access={member} values={{ '/settings?tab=appearance': 'Dark' }}>
+          <p>section body</p>
+        </SettingsShell>
+      </MemoryRouter>
+    );
+    const row = links().find((a) => a.getAttribute('href') === '/settings?tab=appearance')!;
+    expect(row.querySelector('[data-testid="settings-value"]')?.textContent).toBe('Dark');
+    expect(row.querySelector('[data-testid="settings-value"]')?.className).toContain('md:hidden');
+  });
+
   it('puts a section’s own buttons in the page header, beside its title', async () => {
     await render(
       <MemoryRouter>

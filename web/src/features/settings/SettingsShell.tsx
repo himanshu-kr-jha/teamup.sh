@@ -66,8 +66,11 @@ export function SettingsShell({
   access,
   user,
   description,
+  values,
   children,
 }: {
+  /** What a section is set to, by its link, said on its row of the phone list (PhoneSettings board). */
+  values?: Partial<Record<string, string>>;
   page: SettingsPageId;
   /** The ?tab= asked for, or null for none. */
   tab: string | null;
@@ -176,6 +179,11 @@ export function SettingsShell({
                             <Icon className="size-4" aria-hidden="true" />
                           </span>
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          {values?.[item.to] && (
+                            <span data-testid="settings-value" className="max-w-[45%] truncate text-small text-muted-foreground md:hidden">
+                              {values[item.to]}
+                            </span>
+                          )}
                           <ChevronRight className="size-4 shrink-0 text-muted-foreground md:hidden" aria-hidden="true" />
                         </Link>
                         {on && <div ref={setSubSlot} data-testid="settings-subnav" className="hidden empty:hidden md:block" />}

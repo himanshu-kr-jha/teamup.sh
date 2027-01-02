@@ -28,6 +28,18 @@ import { findSection, settingsGroups } from './sections';
 import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
+import { useStorageMe } from '@/features/storage/api';
+import { usageLine } from '@/features/storage/storage';
+
+const THEME_WORDS: Record<string, string> = { light: 'Light', dark: 'Dark', system: 'Same as device' };
+function readTheme(): string {
+  try {
+    const t = localStorage.getItem('theme');
+    return t && t in THEME_WORDS ? t : 'system';
+  } catch {
+    return 'system';
+  }
+}
 import { useMailMe } from '@/features/mail/api';
 import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
 import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
@@ -60,6 +72,8 @@ export function SettingsPage() {
   // The save used to PATCH a path that carried the API prefix twice, against a
   // route that does not exist, and swallow the 404 into the console, so it
   // always looked like it worked. Address the signed-in user by id.
+  // What the phone list says beside Storage (PhoneSettings board); the same query as every storage meter.
+  const storage = useStorageMe(!!access.storage);
   const saveProfile = async (values: ProfileValues) => {
     if (!user?.id) return;
     fields.reset();
@@ -83,6 +97,10 @@ export function SettingsPage() {
       tab={params.get('tab')}
       access={access}
       user={user}
+      values={{
+        '/settings?tab=appearance': THEME_WORDS[readTheme()],
+        '/settings?tab=storage': storage.data ? usageLine(storage.data.usedBytes, storage.data.quotaBytes) : undefined,
+      }}
       description={
         section === 'mail' && mail
           ? 'Your signature and automatic reply save together with one button. Mail apps and downloads act at once.'
