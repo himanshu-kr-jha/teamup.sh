@@ -5,7 +5,7 @@ import { openAccount } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink, expectSection } from './support/settings';
+import { sectionLink, expectSection, toMailSubPage } from './support/settings';
 
 // TeamUp Mail, stage 1: mail domains, their DNS checks, sending and noreply@
 // (.scratch/mail/spec.md section 1, criteria MD-20 to MD-25). Written before
@@ -48,8 +48,7 @@ async function openMail(page: Page, sub: 'domains' | 'sending' = 'domains') {
 
 /** Moves to another of Organization, Mail's sub-pages without leaving the page. */
 async function toSubPage(page: Page, name: 'Domains' | 'Sending and limits') {
-  await page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name }).click();
-  await expect(page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+  await toMailSubPage(page, name);
 }
 
 interface Domain {

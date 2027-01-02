@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@teamup/ui/cn';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useOrganizationAccess } from '@/features/layout/useOrganizationAccess';
@@ -33,6 +34,17 @@ export function useSettingsAccess(): SettingsAccess {
 }
 
 const ActionsSlot = createContext<HTMLElement | null>(null);
+const SubNavSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * A section's own pages (Mail's Domains, Mailboxes, ...), listed in the
+ * settings list under the open section on a laptop (MailAdmin board), though
+ * the section renders them. Null where there is no room for them: the caller
+ * then shows its own way between the pages.
+ */
+export function useSettingsSubNav(): HTMLElement | null {
+  return useContext(SubNavSlot);
+}
 
 /**
  * A section's own buttons (Add member, New team), shown in the page header
@@ -70,6 +82,10 @@ export function SettingsShell({
   const chosen = findSection(groups, page, tab);
   const current = chosen ?? groups.flatMap((g) => g.items).find((s) => s.page === page)!;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [subSlot, setSubSlot] = useState<HTMLElement | null>(null);
+  // On a phone with the list showing, the section is out of sight: it is not drawn, so it asks the server nothing.
+  const wide = useMediaQuery('(min-width: 768px)');
+  const drawSection = !!chosen || wide;
   const titleId = useId();
   // The chosen section's link stays in sight in a long list, as when a link lands on System health.
   const currentLink = useRef<HTMLAnchorElement>(null);
@@ -162,6 +178,7 @@ export function SettingsShell({
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
                           <ChevronRight className="size-4 shrink-0 text-muted-foreground md:hidden" aria-hidden="true" />
                         </Link>
+                        {on && <div ref={setSubSlot} data-testid="settings-subnav" className="hidden empty:hidden md:block" />}
                       </li>
                     );
                   })}
@@ -190,7 +207,9 @@ export function SettingsShell({
             </div>
             <div ref={setSlot} className="flex flex-wrap items-center gap-2 empty:hidden" />
           </header>
-          <ActionsSlot.Provider value={slot}>{children}</ActionsSlot.Provider>
+          <ActionsSlot.Provider value={slot}>
+            <SubNavSlot.Provider value={subSlot}>{drawSection && children}</SubNavSlot.Provider>
+          </ActionsSlot.Provider>
         </section>
       </div>
     </div>

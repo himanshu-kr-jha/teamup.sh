@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import { cleanup, click, render } from '../feeds/testing';
+import { screenWidth } from '../drive/testing';
 import { SettingsActions, SettingsShell } from './SettingsShell';
 import type { SettingsAccess } from './sections';
 
@@ -81,6 +82,20 @@ describe('SettingsShell', () => {
     expect(document.querySelector('[data-settings-shell]')!.getAttribute('data-chosen')).toBe('true');
     const back = Array.from(document.querySelectorAll('a')).find((a) => a.textContent?.includes('All settings'))!;
     expect(back.getAttribute('href')).toBe('/settings');
+  });
+
+  it('on a phone, does not load the hidden section while the list is showing', async () => {
+    const real = window.matchMedia;
+    screenWidth(360);
+    try {
+      await shell('organization', null);
+      expect(document.body.textContent).not.toContain('section body');
+      cleanup();
+      await shell('organization', 'members');
+      expect(document.body.textContent).toContain('section body');
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   it('puts a section’s own buttons in the page header, beside its title', async () => {

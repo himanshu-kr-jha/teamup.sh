@@ -72,7 +72,7 @@ test.describe('meeting notes', () => {
     await sectionLink(olivia.page, 'Meeting notes').click();
     await olivia.page.getByLabel('Sarvam API key').fill('sk-sarvam-test');
     await olivia.page.getByLabel('API key', { exact: true }).fill('sk-ant-test');
-    await olivia.page.getByRole('button', { name: 'Save' }).click();
+    await olivia.page.getByRole('button', { name: 'Save changes' }).click();
     // Pointed at the stand-in through the API, as the page offers no address for Sarvam or Claude.
     // A saved key does not follow a changed address by itself, so the keys go with it.
     const owner = await apiAs('owner');
