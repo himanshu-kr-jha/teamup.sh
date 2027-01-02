@@ -757,6 +757,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                 ))}
               </div>
             )}
+            {/* What the keyboard and mouse can do here, under the list on a laptop (Drive board). */}
+            {laptop && !grid && items.length > 0 && (
+              <p data-testid="drive-hint" className="px-6 py-3 text-caption text-muted-foreground">
+                Right-click any row for the same menu as ⋯ · Space to preview{canEdit ? ' · Drag onto a folder or the path to move' : ''}
+              </p>
+            )}
           </div>
         )}
       </div>

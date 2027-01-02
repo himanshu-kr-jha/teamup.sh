@@ -260,11 +260,14 @@ export function ItemRow({
 }) {
   const phone = !useMediaQuery('(min-width: 640px)');
   const [sheetOpen, setSheetOpen] = useState(false);
+  // A right click opens the row's menu where the ⋯ is (Drive board).
+  const [menuOpen, setMenuOpen] = useState(false);
   const myName = useAuthStore((s) => s.user?.name);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'Enter' && !inTrash) {
+    if ((e.key === 'Enter' || (e.key === ' ' && item.kind === 'file')) && !inTrash) {
+      // Space previews a file, as Enter opens it (Drive board).
       e.preventDefault();
       actions.onOpen();
     } else if (e.key === 'F2' && actions.onRename) {
@@ -339,6 +342,11 @@ export function ItemRow({
       onDragEnd={onDragEnd}
       aria-selected={onSelect ? !!selected : undefined}
       onKeyDown={onKeyDown}
+      onContextMenu={(e) => {
+        if (phone || entries.length === 0 || (e.target as HTMLElement).closest('a[href], input') !== null) return;
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
       onDoubleClick={(e) => {
         if (!inTrash && (e.target as HTMLElement).closest('button, a, input') === null) actions.onOpen();
       }}
@@ -437,7 +445,7 @@ export function ItemRow({
               <ActionSheet item={item} entries={phoneEntries} facts={facts} open={sheetOpen} onOpenChange={setSheetOpen} />
             </>
           ) : (
-            <DropdownMenu modal={false}>
+            <DropdownMenu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <IconButton label={more} title="More actions" className="text-muted-foreground">
                   <Ellipsis aria-hidden="true" />

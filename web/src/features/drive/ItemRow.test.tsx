@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemCard, ItemRow, ListHeader, type RowActions } from './ItemRow';
 import { useAuthStore } from '@/shared/store/authStore';
@@ -168,6 +169,29 @@ describe('ItemCard, the grid view (Drive board)', () => {
     await click(byName('button', 'Select Release notes 2.14.pdf', host));
     expect(onSelect).toHaveBeenCalled();
     await openMenu(byName('button', 'More actions for Release notes 2.14.pdf', host));
+    expect(names('menuitem')).toEqual(ORDER);
+  });
+});
+
+describe('the row from the keyboard and a right click (Drive board)', () => {
+  beforeEach(() => screenWidth(1280));
+
+  it('previews a file on Space, and a right click opens the same menu as ⋯', async () => {
+    const actions = everything();
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ name: 'Release notes 2.14.pdf' })} actions={actions} />
+      </div>
+    );
+    const row = host.querySelector('[data-testid="drive-row"]') as HTMLElement;
+    await act(async () => {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await new Promise((r) => setTimeout(r, 0));
     expect(names('menuitem')).toEqual(ORDER);
   });
 });
