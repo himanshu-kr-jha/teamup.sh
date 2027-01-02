@@ -169,7 +169,7 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
         <BarKey>⌫</BarKey>
       </Button>
       </div>
-      <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-[2.125rem] flex-none justify-center bg-transparent px-0 text-background/70')} aria-label="Clear selection" title="Clear selection (Esc)">
+      <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-[2.125rem] flex-none justify-center bg-transparent px-0 text-background/70 md:px-0')} aria-label="Clear selection" title="Clear selection (Esc)">
         <X className="size-4" aria-hidden="true" />
       </Button>
       {blocking && (
@@ -205,7 +205,7 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
 }
 
 const BAR_BUTTON =
-  'inline-flex h-[2.125rem] min-h-0 flex-1 items-center justify-center gap-1.5 md:flex-none whitespace-nowrap rounded-md bg-background/10 px-3 text-sm font-medium text-background transition-colors hover:bg-background/20 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60 disabled:opacity-60 data-[state=open]:bg-background/25';
+  'inline-flex h-[2.125rem] min-h-0 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-background/10 px-1.5 md:flex-none md:px-3 text-sm font-medium text-background transition-colors hover:bg-background/20 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60 disabled:opacity-60 data-[state=open]:bg-background/25';
 
 function BarKey({ children }: { children: ReactNode }) {
   return (
