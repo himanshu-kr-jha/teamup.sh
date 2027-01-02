@@ -1,5 +1,5 @@
 import { test, expect } from './support/fixtures';
-import { apiAs, idOf } from './support/meetings';
+import { apiAs, idOf, sql } from './support/meetings';
 
 // A stand-up that writes itself (Idea 14 of the revamp's boards): everybody a
 // stand-up is for gets a draft of Yesterday, Today and Blocked from their own
@@ -14,12 +14,16 @@ test('a drafted stand-up update is checked, edited and posted, and the team read
   const owner = await apiAs('owner');
   const made = await owner.post('/standing-meetings', {
     name,
-    timeOfDay: '23:30',
+    // Early in the day, so today's attendance is already there to read.
+    timeOfDay: '00:05',
     timeZone: 'UTC',
     weekdays: [1, 2, 3, 4, 5, 6, 7],
     personIds: [idOf('alice'), idOf('owner')],
   });
   const meetingId = made.standingMeeting.id as string;
+  // Made days ago, so today counts for its attendance.
+  sql(`UPDATE standing_meetings SET created_at = now() - interval '3 days' WHERE id = '${meetingId}'`);
+  sql(`UPDATE standing_meeting_schedules SET effective_at = now() - interval '3 days' WHERE standing_meeting_id = '${meetingId}'`);
 
   // Alice's own work since the last stand-up: a task she moved to review.
   const alice = await apiAs('alice');
@@ -39,6 +43,8 @@ test('a drafted stand-up update is checked, edited and posted, and the team read
   await expect(mine.getByTestId('my-yesterday')).toContainText('In review');
   await expect(mine.getByRole('list', { name: 'Built from' })).toContainText(`Reconnect loops ${stamp}`);
   await expect(mine).toContainText('Nothing is posted until you press Post');
+  await a.page.setViewportSize({ width: 1440, height: 900 });
+  await a.page.screenshot({ path: test.info().outputPath('standup-draft-1440.png') });
 
   // Until she posts, the owner sees only that she has not yet.
   const o = await as('owner');
@@ -59,6 +65,8 @@ test('a drafted stand-up update is checked, edited and posted, and the team read
   await expect(aliceRow).toContainText('Posted');
   await expect(aliceRow).toContainText('Testing the reconnect fix on 2G after lunch.');
   await expect(o.page.getByRole('heading', { name: /Team · 1 of 2 posted/ })).toBeVisible();
+  await o.page.setViewportSize({ width: 1440, height: 900 });
+  await o.page.screenshot({ path: test.info().outputPath('standup-team-1440.png') });
 
   // And the attendance shows what she posted under her name.
   await o.page.goto(`/calls/standing/${meetingId}/attendance`);
