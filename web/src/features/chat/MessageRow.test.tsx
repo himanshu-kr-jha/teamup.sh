@@ -272,6 +272,15 @@ describe('on a phone', () => {
 });
 
 describe('the way into a thread', () => {
+  it('on a phone says only how many, with an arrow, as the phone board does', async () => {
+    phone(true);
+    const lastReplyAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const { host } = await row({ layout: 'channel', message: message({ replyCount: 4, lastReplyAt }) });
+    const link = byText('button', '4 replies', host)!;
+    expect(link.textContent).not.toContain('Last reply');
+    expect(link.textContent).toContain('›');
+  });
+
   it("says the last reply's time of day when it came today", async () => {
     const lastReplyAt = new Date();
     lastReplyAt.setHours(10, 41, 0, 0);
@@ -291,6 +300,22 @@ describe('a conversation between two people', () => {
   it('a group of several still names who said what', async () => {
     const { host } = await row({ layout: 'bubble' });
     expect(host.querySelector('[data-testid="message-author"]')?.textContent).toContain('Mia Kapoor');
+  });
+});
+
+describe('on a touch tablet', () => {
+  it('keeps More actions in sight: press and hold picks messages there, so the button is the way to the actions', async () => {
+    const { host } = await row({ layout: 'channel' });
+    const more = host.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+    expect(more.className).not.toContain('opacity-0');
+  });
+});
+
+describe('the name over a channel message', () => {
+  it('is in bold, as the board writes it', async () => {
+    const { host } = await row({ layout: 'channel' });
+    const name = host.querySelector('[data-testid="message-author"] > span')!;
+    expect(name.className).toContain('font-bold');
   });
 });
 

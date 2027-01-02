@@ -88,6 +88,28 @@ describe('the conversation list', () => {
     expect(host.textContent).toContain('No conversations match');
   });
 
+  it('closing the filter with Escape puts the focus back on its button, not on the page', async () => {
+    const { host } = await list();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="Filter conversations"]')!;
+    await click(button);
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Filter conversations"]')!;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(host.querySelector('input[aria-label="Filter conversations"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('Stop filtering also hands the focus back to the Filter button', async () => {
+    const { host } = await list();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="Filter conversations"]')!;
+    await click(button);
+    await click(host.querySelector('button[aria-label="Stop filtering"]'));
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('keeps channels and people apart under their own headings, your own chat first with none', async () => {
     const { host } = await list();
     const groups = Array.from(host.querySelectorAll('[role="group"]'));

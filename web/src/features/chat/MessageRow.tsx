@@ -469,8 +469,13 @@ export function MessageBubble({
       )}
     >
       {replyCountLabel(message.replyCount ?? 0)}
-      {message.lastReplyAt && (
-        <span className="font-normal text-muted-foreground">Last reply {lastReplyText(message.lastReplyAt)}</span>
+      {/* A phone has room for the count alone, and an arrow to say it leads somewhere. */}
+      {phone ? (
+        <span aria-hidden="true">›</span>
+      ) : (
+        message.lastReplyAt && (
+          <span className="font-normal text-muted-foreground">Last reply {lastReplyText(message.lastReplyAt)}</span>
+        )
       )}
     </Button>
   );
@@ -527,7 +532,7 @@ export function MessageBubble({
 
   const authorName = (
     <span data-testid="message-author" className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-semibold text-foreground">{bot ? bot.name : isOwn && phone && !bubble ? 'You' : message.userName}</span>
+      <span className={cn('truncate text-foreground', bubble ? 'font-semibold' : 'font-bold')}>{bot ? bot.name : isOwn && phone && !bubble ? 'You' : message.userName}</span>
       {bot && (
         <Badge variant="outline" className="px-1.5 py-0 text-tiny font-semibold uppercase tracking-wide">
           Bot
@@ -985,7 +990,8 @@ function MessageActions({
       data-tool
       // On a touch screen a press and hold opens these; the button stays for
       // the keyboard and screen readers, out of sight until it is reached.
-      className="coarse:text-muted-foreground coarse:opacity-0 coarse:focus-visible:opacity-100"
+      // A tablet's press and hold picks messages instead, so there it stays in sight.
+      className={cn('coarse:text-muted-foreground', phone && 'coarse:opacity-0 coarse:focus-visible:opacity-100')}
       // Only on a phone: on a laptop the menu's trigger gives these itself, and
       // an undefined here would take its place.
       {...(phone ? { onClick: () => setSheetOpen(true), 'aria-haspopup': 'dialog' as const, 'aria-expanded': sheetOpen } : {})}

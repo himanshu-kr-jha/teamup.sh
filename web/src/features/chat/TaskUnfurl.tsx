@@ -26,7 +26,7 @@ export function TaskUnfurls({ content, className }: { content: string; className
   const keys = unfurlKeys(content, prefixes);
   if (keys.length === 0) return null;
   return (
-    <div className={cn('flex flex-col items-start gap-1.5', className)} data-testid="task-unfurls">
+    <div className={cn('flex flex-col items-start gap-1.5 max-sm:items-stretch', className)} data-testid="task-unfurls">
       {keys.map((key) => (
         <TaskCard key={key} taskKey={key} />
       ))}
@@ -57,7 +57,8 @@ function TaskCard({ taskKey }: { taskKey: string }) {
       to={`/tasks/${data.key ?? taskKey}`}
       data-testid="task-card"
       className={cn(
-        'inline-flex max-w-full items-center gap-2.5 rounded-[10px] border border-border bg-card px-3 py-2 text-card-foreground no-underline',
+        // On a phone the card takes the column's width, a little rounder and taller, as the phone board draws it.
+        'inline-flex max-w-full items-center gap-2.5 rounded-[10px] border border-border bg-card px-3 py-2 text-card-foreground no-underline max-sm:flex max-sm:rounded-xl max-sm:py-2.5',
         'transition-colors duration-fast hover:border-input hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
       )}
     >
@@ -66,7 +67,8 @@ function TaskCard({ taskKey }: { taskKey: string }) {
         <span className="block truncate text-small">
           <span className="font-semibold">{data.key ?? taskKey}</span> {data.title}
         </span>
-        <span className="block truncate text-caption text-muted-foreground">{taskCardLine(data)}</span>
+        <span className="block truncate text-caption text-muted-foreground max-sm:hidden">{taskCardLine(data)}</span>
+        <span className="block truncate text-caption text-muted-foreground sm:hidden">{taskCardLine(data, undefined, { person: false })}</span>
       </span>
     </Link>
   );

@@ -61,11 +61,13 @@ export function MessageText({
           data-testid="mention"
           title={`@${usernameOf(part.person)}`}
           className={cn(
-            'rounded px-0.5 font-semibold',
+            // A light tint in the words' own weight, as the board has it; naming
+            // you stands out, in bold and the warning tint.
+            'rounded px-[3px]',
             isOwn
-              ? 'bg-primary-foreground/20'
+              ? 'bg-primary-foreground/20 font-semibold'
               : part.person.id === user?.id
-                ? 'bg-warning-subtle text-warning-subtle-foreground'
+                ? 'bg-warning-subtle font-semibold text-warning-subtle-foreground'
                 : 'bg-primary-subtle text-primary-subtle-foreground'
           )}
         >

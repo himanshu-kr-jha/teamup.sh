@@ -20,12 +20,16 @@ export function unfurlKeys(content: string, prefixes: Set<string>): string[] {
   return keys;
 }
 
-/** The line under a task card's title: "In progress · Alice Archer · Due Jan 8". */
+/**
+ * The line under a task card's title: "In progress · Alice Archer · Due Jan 8".
+ * A phone's narrower card leaves the person out.
+ */
 export function taskCardLine(
   task: { status: string; assigneeName?: string | null; dueDate?: string | null },
-  now: Date = new Date()
+  now: Date = new Date(),
+  { person = true }: { person?: boolean } = {}
 ): string {
   const status = (TASK_STATUS_LOOK[task.status] ?? TASK_STATUS_LOOK.todo).label;
   const due = dueLabel(task, now)?.text;
-  return [status, task.assigneeName, due].filter(Boolean).join(' · ');
+  return [status, person && task.assigneeName, due].filter(Boolean).join(' · ');
 }

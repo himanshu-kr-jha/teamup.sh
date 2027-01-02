@@ -1592,7 +1592,11 @@ export function ChatPage() {
                 />
               )}
               {/* Your own chat never notifies you, and has no settings. */}
-              {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
+              {!isOwnChat && <NotifyMenu
+                  channelId={activeChannel?.id}
+                  level={activeChannel?.notifyLevel}
+                  className="max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-5"
+                />}
               {!isFeedConversation && !isOwnChat && (
                 <IconButton
                   label="Channel details"

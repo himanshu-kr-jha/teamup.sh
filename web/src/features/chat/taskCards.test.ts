@@ -25,4 +25,9 @@ describe('taskCardLine', () => {
     expect(taskCardLine({ status: 'todo' }, now)).toBe('To do');
     expect(taskCardLine({ status: 'blocked', dueDate: '2027-01-01T18:29:59.999Z' }, now)).toBe('Blocked · Overdue Jan 1');
   });
+  it('on a phone leaves the person out, as the phone board does: "In progress · Due Jan 8"', () => {
+    expect(
+      taskCardLine({ status: 'in_progress', assigneeName: 'Alice Archer', dueDate: '2027-01-08T18:29:59.999Z' }, now, { person: false })
+    ).toBe('In progress · Due Jan 8');
+  });
 });

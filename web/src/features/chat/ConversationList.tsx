@@ -65,15 +65,18 @@ export function ConversationList({
   const [filtering, setFiltering] = useState(false);
   const [filter, setFilter] = useState('');
   const filterRef = useRef<HTMLInputElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
   const empty = !loading && groups.every((g) => g.items.length === 0);
   const words = filter.trim().toLowerCase();
   const shown = words
     ? groups.map((g) => ({ ...g, items: g.items.filter((c) => (c.name ?? '').toLowerCase().includes(words)) }))
     : groups;
   const noMatch = !empty && !!words && shown.every((g) => g.items.length === 0);
+  // The box goes away, so the focus goes back to the button that opened it.
   const stopFiltering = () => {
     setFilter('');
     setFiltering(false);
+    filterButtonRef.current?.focus();
   };
 
   return (
@@ -81,6 +84,7 @@ export function ConversationList({
       <div className="flex h-[52px] shrink-0 items-center gap-0.5 border-b border-border pl-4 pr-2 max-sm:h-14">
         <h1 className="min-w-0 flex-1 truncate text-body font-bold max-sm:text-section">Chat</h1>
         <IconButton
+          ref={filterButtonRef}
           label="Filter conversations"
           size="sm"
           aria-pressed={filtering}
