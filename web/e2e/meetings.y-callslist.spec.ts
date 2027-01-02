@@ -23,9 +23,12 @@ const statusFilter = (page: Page) => page.getByRole('combobox', { name: 'Filter 
 const heading = (page: Page, name: string) => page.getByTestId('call-name').filter({ hasText: name });
 /** A call's row in Past calls: its name, its status and its lines. */
 const card = (page: Page, name: string) => callRow(page, name).first();
-/** Who is behind a call, as the call opened beside the list says it. */
-async function starterOf(page: Page, name: string) {
-  await card(page, name).getByTestId('call-name').click();
+/**
+ * Who is behind a call, as the call opened beside the list says it. Opened by
+ * its address: while the reader is being rung, the ring covers the list.
+ */
+async function starterOf(page: Page, id: string) {
+  await page.goto(`/meetings/calls?call=${id}`);
   return page.getByTestId('call-detail').getByTestId('call-starter');
 }
 
@@ -90,17 +93,18 @@ test.describe('the calls list', () => {
     const title = `Pat's call ${stamp()}`;
     const call = await callIn(pat, title, undefined, [idOf('owner')]);
     const meeting = `Olivia's meeting ${stamp()}`;
-    await owner.post('/meetings', { title: meeting, startsAt: iso(at(2, 10)), endsAt: iso(at(2, 11)), inviteeIds: [idOf('pat')] });
+    const planned = await owner.post('/meetings', { title: meeting, startsAt: iso(at(2, 10)), endsAt: iso(at(2, 11)), inviteeIds: [idOf('pat')] });
     try {
       const olivia = await as('owner');
       await olivia.page.goto('/calls');
-      await expect(await starterOf(olivia.page, title)).toHaveText(`Started by ${PEOPLE.pat.name}`);
-      await expect(await starterOf(olivia.page, meeting)).toHaveText('Organized by you');
+      await expect(card(olivia.page, title)).toBeAttached();
+      await expect(await starterOf(olivia.page, call.id)).toHaveText(`Started by ${PEOPLE.pat.name}`);
+      await expect(await starterOf(olivia.page, planned.meeting.id)).toHaveText('Organized by you');
 
       const patSession = await as('pat');
       await patSession.page.goto('/calls');
-      await expect(await starterOf(patSession.page, title)).toHaveText('Started by you');
-      await expect(await starterOf(patSession.page, meeting)).toHaveText(`Organized by ${PEOPLE.owner.name}`);
+      await expect(await starterOf(patSession.page, call.id)).toHaveText('Started by you');
+      await expect(await starterOf(patSession.page, planned.meeting.id)).toHaveText(`Organized by ${PEOPLE.owner.name}`);
     } finally {
       await pat.post(`/calls/${call.id}/end`).catch(() => undefined);
       await Promise.all([pat.dispose(), owner.dispose()]);
@@ -217,7 +221,7 @@ test.describe('the calls list', () => {
 
     const desk = await as('owner', { theme: 'dark' });
     await desk.page.goto('/calls');
-    const line = await starterOf(desk.page, title);
+    const line = await starterOf(desk.page, call.id);
     await expect(line).toHaveText(`Started by ${PEOPLE.pat.name}`);
     await expect(line).toBeVisible();
     const colours = await line.evaluate((el) => {

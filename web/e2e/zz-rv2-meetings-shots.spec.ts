@@ -18,17 +18,17 @@ test.beforeAll(async () => {
   const mia = await apiAs(MIA);
   try {
     const cal: any = await mia.get(`/calendar?from=${at(-1, 0).toISOString()}&to=${at(3, 0).toISOString()}`);
-    if ((cal.items ?? []).length > 0) {
-      await seedLive(mia);
-      return;
-    }
-    const meet = (title: string, day: number, h: number, m: number, len: number, invitees: string[] = []) =>
+    // Each thing once, whatever an earlier run left behind.
+    const has = (title: string, day: number) =>
+      (cal.items ?? []).some((i: any) => i.title === title && new Date(i.startsAt).getDate() === at(day, 12).getDate());
+    const meet = async (title: string, day: number, h: number, m: number, len: number, invitees: string[] = []) =>
+      has(title, day) ||
       mia.post('/meetings', { title, startsAt: at(day, h, m).toISOString(), endsAt: new Date(at(day, h, m).getTime() + len * 60_000).toISOString(), inviteeIds: invitees });
     await meet('Daily scrum', 0, 10, 0, 30, [idOf('alice')]);
     await meet('Release 2.14 check', 0, 11, 0, 60, [idOf('alice'), idOf('pat')]);
     await meet('Design review', 1, 14, 0, 60, [idOf('pat')]);
     await meet('Daily scrum', 1, 10, 0, 30, [idOf('alice')]);
-    await mia.post('/calendar/blocks', { kind: 'focus', title: 'Focus: release notes', startsAt: at(0, 13).toISOString(), endsAt: at(0, 14, 30).toISOString() });
+    if (!has('Focus: release notes', 0)) await mia.post('/calendar/blocks', { kind: 'focus', title: 'Focus: release notes', startsAt: at(0, 13).toISOString(), endsAt: at(0, 14, 30).toISOString() });
     await seedLive(mia);
   } finally {
     await mia.dispose();
