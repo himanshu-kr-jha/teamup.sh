@@ -110,3 +110,44 @@ describe('a row on a laptop (MailMain board)', () => {
     expect(onMark).toHaveBeenCalledWith('t1', true);
   });
 });
+
+describe('choosing several rows (MailMain board)', () => {
+  it('has a box to choose each row, outside its link, that says whose it is', async () => {
+    const onSelect = vi.fn();
+    const item = {
+      id: 't9',
+      subject: 'Statement',
+      from: [{ name: 'Bank of Kolkata', address: 'alerts@bank.test' }],
+      snippet: '',
+      receivedAt: new Date().toISOString(),
+      unread: false,
+      hasAttachments: false,
+      count: 1,
+    };
+    await render(
+      <MemoryRouter>
+        <ThreadList
+          box="me"
+          folder="inbox"
+          items={[item]}
+          q=""
+          cursorId={null}
+          loading={false}
+          error={null}
+          hasMore={false}
+          loadingMore={false}
+          onMore={() => undefined}
+          onRetry={() => undefined}
+          onArchive={() => undefined}
+          selected={new Set()}
+          onSelect={onSelect}
+        />
+      </MemoryRouter>
+    );
+    const box = document.querySelector('input[type="checkbox"][aria-label="Select Bank of Kolkata"]') as HTMLInputElement;
+    expect(box).not.toBeNull();
+    expect(box.closest('a')).toBeNull();
+    await click(box);
+    expect(onSelect).toHaveBeenCalledWith('t9');
+  });
+});

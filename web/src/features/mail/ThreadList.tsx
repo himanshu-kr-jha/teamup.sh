@@ -141,7 +141,14 @@ function Row({
   onTrash,
   onMark,
   tidy,
+  selected,
+  selecting,
+  onSelect,
 }: {
+  selected?: boolean;
+  /** Some row is chosen: every row's box shows. */
+  selecting?: boolean;
+  onSelect?: (id: string) => void;
   box: string;
   folder: FolderKey;
   item: ThreadItem;
@@ -186,7 +193,10 @@ function Row({
               : undefined
           }
           className={cn(
-            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
+            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors',
+            onSelect && 'lg:pl-9',
+            selected && 'bg-primary-subtle/40',
+            'duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
             open && 'bg-primary-subtle/60 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary-subtle/60',
             cursor && !open && 'bg-accent/50 shadow-[inset_3px_0_0_hsl(var(--primary))]'
           )}
@@ -220,6 +230,19 @@ function Row({
           </span>
         </Link>
       </SwipeRow>
+      {onSelect && (
+        // On a laptop a box to choose the row, left of its dot, when the pointer is on it or some row is chosen (MailMain board).
+        <input
+          type="checkbox"
+          aria-label={`Select ${rowSender(item.from)?.name || rowSender(item.from)?.address || subjectLine(item.subject)}`}
+          checked={!!selected}
+          onChange={() => onSelect(item.id)}
+          className={cn(
+            'absolute left-3 top-1/2 hidden size-4 -translate-y-1/2 cursor-pointer accent-primary lg:block',
+            selected || selecting ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100'
+          )}
+        />
+      )}
       {tidy && folder !== 'drafts' && (
         // On a laptop the row's own actions show over its time when the pointer or the focus is on it (MailMain board).
         <div
@@ -295,7 +318,12 @@ export function ThreadList({
   onTrash,
   onMark,
   tidy = true,
+  selected,
+  onSelect,
 }: {
+  /** The rows chosen to act on together, and the way to choose one; absent where rows are not chosen. */
+  selected?: Set<string>;
+  onSelect?: (id: string) => void;
   box: string;
   folder: FolderKey;
   items: ThreadItem[];
@@ -342,7 +370,7 @@ export function ThreadList({
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <ul aria-label="Conversations">
         {items.map((item) => (
-          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} onTrash={onTrash} onMark={onMark} tidy={tidy} />
+          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} onTrash={onTrash} onMark={onMark} tidy={tidy} selected={selected?.has(item.id)} selecting={!!selected?.size} onSelect={onSelect} />
         ))}
       </ul>
       {hasMore && (

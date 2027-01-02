@@ -1,4 +1,4 @@
-import { CheckCheck } from 'lucide-react';
+import { Check, MailCheck } from 'lucide-react';
 import { IconButton } from '@teamup/ui/button';
 import { folderLabel, type FolderKey } from './list';
 import type { MailBox } from './readApi';
@@ -32,7 +32,12 @@ export function ListHeader({
   folder,
   q,
   onMarkAllRead,
+  onSelectAll,
+  allSelected,
 }: {
+  /** Chooses every listed conversation, or none again. */
+  onSelectAll?: () => void;
+  allSelected?: boolean;
   box: MailBox | undefined;
   boxes: MailBox[];
   folder: FolderKey;
@@ -51,9 +56,20 @@ export function ListHeader({
           {title}
         </h1>
         <span className="min-w-0 flex-1 basis-0 truncate text-small text-muted-foreground">{laptop}</span>
+        {onSelectAll && (
+          <IconButton
+            label={allSelected ? 'Clear the choice' : 'Select all'}
+            variant={allSelected ? 'secondary' : 'ghost'}
+            size="sm"
+            className="shrink-0 self-center text-muted-foreground"
+            onClick={onSelectAll}
+          >
+            <Check aria-hidden="true" />
+          </IconButton>
+        )}
         {onMarkAllRead && (
           <IconButton label="Mark all read" size="sm" className="shrink-0 self-center text-muted-foreground" onClick={onMarkAllRead}>
-            <CheckCheck aria-hidden="true" />
+            <MailCheck aria-hidden="true" />
           </IconButton>
         )}
       </div>
