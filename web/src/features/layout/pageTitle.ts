@@ -10,6 +10,7 @@ const PAGES: [RegExp, string][] = [
   [/^\/chat(\/|$)/, 'Chat'],
   [/^\/mail(\/|$)/, 'Mail'],
   [/^\/meetings$/, 'Calendar'],
+  [/^\/meetings\/standups$/, 'Stand-ups'],
   [/^\/meetings\/calls$/, 'Past calls'],
   [/^\/meetings\/notes$/, 'Meeting notes'],
   [/^\/calls\/standing\/[^/]+\/attendance$/, 'Attendance'],

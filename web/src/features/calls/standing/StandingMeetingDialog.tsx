@@ -15,6 +15,7 @@ import {
   browserTimeZone,
   describeWindow,
   standingFormProblem,
+  takesAttendance,
   type AudienceForm,
   type StandingForm,
   type StandingMeeting,
@@ -27,6 +28,7 @@ const blank = (): StandingForm => ({
   weekdays: [1, 2, 3, 4, 5],
   durationMinutes: 30,
   cameraRequired: false,
+  takeAttendance: true,
   attendBeforeMinutes: 30,
   attendAfterMinutes: 30,
 });
@@ -74,6 +76,7 @@ export function StandingMeetingDialog({
       weekdays: start.weekdays,
       durationMinutes: start.durationMinutes,
       cameraRequired: !!start.cameraRequired,
+      takeAttendance: takesAttendance(start),
       attendBeforeMinutes: start.attendBeforeMinutes ?? 30,
       attendAfterMinutes: start.attendAfterMinutes ?? 30,
       takeNotes: start.takeNotes,
@@ -119,8 +122,8 @@ export function StandingMeetingDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={meeting ? 'Edit standing meeting' : 'New standing meeting'}
-      description="One room for a meeting that happens every day, such as the morning scrum. Only the people it is for see it and can join, and each day's attendance is saved."
+      title={meeting ? 'Edit stand-up' : 'New stand-up'}
+      description="One room for a meeting that happens every day, such as the morning scrum. Only the people it is for see it and can join."
       submitLabel={meeting ? 'Save' : 'Create'}
       disabledReason={problem ?? undefined}
       onSubmit={async () => {
@@ -279,54 +282,74 @@ export function StandingMeetingDialog({
 
       {problem && open && form.name && <p className="text-xs text-muted-foreground">{problem}</p>}
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">When joining counts</legend>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Input
-            id="attendBefore"
-            type="number"
-            min={0}
-            max={720}
-            className="h-9 w-20"
-            aria-label="Minutes before the start"
-            value={form.attendBeforeMinutes ?? 30}
-            onChange={(e) => setForm({ ...form, attendBeforeMinutes: Number(e.target.value) })}
-          />
-          <span>minutes before the start to</span>
-          <Input
-            id="attendAfter"
-            type="number"
-            min={1}
-            max={720}
-            className="h-9 w-20"
-            aria-label="Minutes after the start"
-            value={form.attendAfterMinutes ?? 30}
-            onChange={(e) => setForm({ ...form, attendAfterMinutes: Number(e.target.value) })}
-          />
-          <span>after</span>
-        </div>
-        <p className="text-xs text-muted-foreground" data-testid="attend-window">
-          {form.timeOfDay
-            ? `Attendance counts ${describeWindow(form.timeOfDay, form.attendBeforeMinutes, form.attendAfterMinutes)}. Joining inside it is present; joining after it is absent.`
-            : 'Pick a time first.'}
-        </p>
-      </fieldset>
-
       <div className="flex items-start gap-3">
         <Switch
-          id="standingCamera"
-          checked={!!form.cameraRequired}
-          onCheckedChange={(on) => setForm({ ...form, cameraRequired: on })}
+          id="standingAttendance"
+          checked={form.takeAttendance !== false}
+          onCheckedChange={(on) => setForm({ ...form, takeAttendance: on })}
           className="mt-0.5"
         />
-        <Label htmlFor="standingCamera" className="cursor-pointer text-sm font-normal leading-snug">
-          <span className="font-medium">Camera must be on</span>
+        <Label htmlFor="standingAttendance" className="cursor-pointer text-sm font-normal leading-snug">
+          <span className="font-medium">Take attendance</span>
           <span className="block text-muted-foreground">
-            Whoever joins and never turns their camera on is in review, not present, until somebody who reviews
-            attendance decides. Changing this does not change days already held.
+            Each day saves who was present, late or absent. Switching it never changes days already held.
           </span>
         </Label>
       </div>
+
+      {/* The join window and the camera rule only count towards attendance. */}
+      {form.takeAttendance !== false && (
+        <>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">When joining counts</legend>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Input
+                id="attendBefore"
+                type="number"
+                min={0}
+                max={720}
+                className="h-9 w-20"
+                aria-label="Minutes before the start"
+                value={form.attendBeforeMinutes ?? 30}
+                onChange={(e) => setForm({ ...form, attendBeforeMinutes: Number(e.target.value) })}
+              />
+              <span>minutes before the start to</span>
+              <Input
+                id="attendAfter"
+                type="number"
+                min={1}
+                max={720}
+                className="h-9 w-20"
+                aria-label="Minutes after the start"
+                value={form.attendAfterMinutes ?? 30}
+                onChange={(e) => setForm({ ...form, attendAfterMinutes: Number(e.target.value) })}
+              />
+              <span>after</span>
+            </div>
+            <p className="text-xs text-muted-foreground" data-testid="attend-window">
+              {form.timeOfDay
+                ? `Attendance counts ${describeWindow(form.timeOfDay, form.attendBeforeMinutes, form.attendAfterMinutes)}. Joining inside it is present; joining after it is absent.`
+                : 'Pick a time first.'}
+            </p>
+          </fieldset>
+
+          <div className="flex items-start gap-3">
+            <Switch
+              id="standingCamera"
+              checked={!!form.cameraRequired}
+              onCheckedChange={(on) => setForm({ ...form, cameraRequired: on })}
+              className="mt-0.5"
+            />
+            <Label htmlFor="standingCamera" className="cursor-pointer text-sm font-normal leading-snug">
+              <span className="font-medium">Camera must be on</span>
+              <span className="block text-muted-foreground">
+                Whoever joins and never turns their camera on is in review, not present, until somebody who reviews
+                attendance decides. Changing this does not change days already held.
+              </span>
+            </Label>
+          </div>
+        </>
+      )}
 
       {notesDefault?.available && (
         <TakeNotesSwitch

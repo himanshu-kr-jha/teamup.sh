@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { CalendarDays, NotebookPen, Sun, Video } from 'lucide-react';
+import { CalendarClock, CalendarDays, NotebookPen, Sun, Video } from 'lucide-react';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
@@ -14,17 +14,20 @@ import { cn } from '@/shared/utils/cn';
  * button all land on it.
  */
 
-export type MeetingsTab = 'today' | 'calendar' | 'calls' | 'notes';
+export type MeetingsTab = 'today' | 'calendar' | 'standups' | 'calls' | 'notes';
 
 const TABS: { id: MeetingsTab; label: string; path: string; icon: typeof Video }[] = [
   // A phone's first tab, as on its board: today's meetings in a list.
   { id: 'today', label: 'Today', path: '/meetings/today', icon: Sun },
   { id: 'calendar', label: 'Calendar', path: '/meetings', icon: CalendarDays },
+  // The standing meetings, once at the top of Past calls (owner, 2 January 2027).
+  { id: 'standups', label: 'Stand-ups', path: '/meetings/standups', icon: CalendarClock },
   { id: 'calls', label: 'Past calls', path: '/meetings/calls', icon: Video },
   { id: 'notes', label: 'Notes', path: '/meetings/notes', icon: NotebookPen },
 ];
 
 export function currentTab(pathname: string): MeetingsTab {
+  if (pathname.startsWith('/meetings/standups')) return 'standups';
   if (pathname.startsWith('/meetings/calls')) return 'calls';
   if (pathname.startsWith('/meetings/notes')) return 'notes';
   if (pathname.startsWith('/meetings/today')) return 'today';

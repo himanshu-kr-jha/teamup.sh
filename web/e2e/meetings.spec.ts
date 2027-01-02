@@ -736,8 +736,8 @@ function timeOfDay(offsetMinutes: number): string {
 }
 
 async function createStandingInUi(page: Page, name: string, time: string, length = '30') {
-  await page.goto('/calls');
-  await page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
+  await page.goto('/meetings/standups');
+  await page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill(name);
   await dialog.getByLabel('Time', { exact: true }).fill(time);
@@ -757,7 +757,7 @@ const attendanceRow = (page: Page, name: string) => page.getByRole('table').firs
 const minutesLate = (page: Page, name: string) => attendanceRow(page, name).getByRole('cell').nth(5);
 
 async function joinStandingByCard(page: Page, name: string) {
-  await page.goto('/calls');
+  await page.goto('/meetings/standups');
   await page.getByRole('button', { name: `Join ${name}` }).click();
   await passPrejoin(page);
   await expect(page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
@@ -790,10 +790,10 @@ test.describe('7. the standing meeting', () => {
     await expect(olivia.page.getByRole('button', { name: `Edit ${MORNING}` })).toBeVisible();
 
     const alice = await as('alice');
-    await alice.page.goto('/calls');
+    await alice.page.goto('/meetings/standups');
     await expect(alice.page.getByRole('heading', { name: MORNING })).toBeVisible();
     await expect(alice.page.getByRole('heading', { name: EVENING })).toBeVisible();
-    await expect(alice.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(alice.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' })).toHaveCount(0);
     await expect(alice.page.getByRole('button', { name: /^(Edit|Archive) / })).toHaveCount(0);
 
     const owner = await apiAs('owner');
@@ -919,7 +919,7 @@ test.describe('7. the standing meeting', () => {
       expect(await api.status('get', `/standing-meetings/${id}/attendance/export?format=csv`), `${who} downloading it`).toBe(403);
       await api.dispose();
       const session = await as(who);
-      await session.page.goto('/calls');
+      await session.page.goto('/meetings/standups');
       await expect(session.page.getByRole('heading', { name: MORNING, exact: true }).first()).toBeVisible();
       await expect(session.page.getByRole('link', { name: `Attendance for ${MORNING}` })).toHaveCount(0);
       await session.page.goto(`/calls/standing/${id}/attendance`);
@@ -952,7 +952,7 @@ test.describe('7. the standing meeting', () => {
     await expect(olivia.page.getByRole('dialog').getByText('No attendance data for this call.')).toBeVisible();
     await olivia.page.keyboard.press('Escape');
 
-    await olivia.page.goto('/calls');
+    await olivia.page.goto('/meetings/standups');
     await olivia.page.getByRole('button', { name: `Archive ${SILENT}` }).click();
     await olivia.page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
     await expect(olivia.page.getByRole('heading', { name: SILENT })).toHaveCount(0);

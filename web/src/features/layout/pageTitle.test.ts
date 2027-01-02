@@ -8,6 +8,7 @@ describe('the title of each page', () => {
     ['/mail', 'Mail - TeamUp'],
     ['/mail/b1/INBOX/t1', 'Mail - TeamUp'],
     ['/meetings', 'Calendar - TeamUp'],
+    ['/meetings/standups', 'Stand-ups - TeamUp'],
     ['/meetings/calls', 'Past calls - TeamUp'],
     ['/meetings/notes', 'Meeting notes - TeamUp'],
     ['/calls/room-1', 'Call - TeamUp'],

@@ -55,8 +55,16 @@ func (s *Service) DecideAttendance(ctx context.Context, orgID, meetingID, review
 	if len(in.Note) > 1000 {
 		return apperrors.New(apperrors.CodeBadRequest, "keep the note under 1000 characters")
 	}
-	if _, err := s.standingMeeting(ctx, orgID, meetingID); err != nil {
+	m, err := s.standingMeeting(ctx, orgID, meetingID)
+	if err != nil {
 		return err
+	}
+	takes, err := s.takesAttendanceOn(ctx, m, in.Date)
+	if err != nil {
+		return err
+	}
+	if !takes {
+		return apperrors.New(apperrors.CodeConflict, "this stand-up did not take attendance that day, so there is nothing to review")
 	}
 	var inOrg bool
 	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND org_id = $2)`, in.UserID, orgID).Scan(&inOrg); err != nil {
@@ -80,7 +88,7 @@ func (s *Service) DecideAttendance(ctx context.Context, orgID, meetingID, review
 	default:
 		return apperrors.New(apperrors.CodeBadRequest, "decision must be present, late, absent, on_leave or field_work")
 	}
-	_, err := s.db.Exec(ctx, `
+	_, err = s.db.Exec(ctx, `
 		INSERT INTO attendance_reviews (org_id, standing_meeting_id, on_date, user_id, decision, late_minutes, note, decided_by, decided_at)
 		VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (standing_meeting_id, on_date, user_id) DO UPDATE
@@ -354,6 +362,12 @@ func (h *Handler) ExportAttendance(c *gin.Context) {
 	m, err := h.service.standingMeeting(ctx, orgID, id)
 	if err != nil {
 		httpx.Error(c, err, "failed to read attendance")
+		return
+	}
+	// Switched off, with no day in the range from before: an empty sheet would
+	// look like a fault, so it says why there is none.
+	if !m.TakeAttendance && len(days) == 0 {
+		c.JSON(http.StatusConflict, gin.H{"error": "this stand-up does not take attendance, so there is nothing to export"})
 		return
 	}
 	grid := gridOf(days)

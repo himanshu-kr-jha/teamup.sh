@@ -24,7 +24,6 @@ import { ScheduleButton } from '@/features/meetings/ScheduleButton';
 import { CallLogBody } from './CallLogDialog';
 import { copyCallLink } from './copyLink';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
-import { StandingMeetings } from './standing/StandingMeetings';
 import { callName } from './callTitle';
 import { callWhen } from './callWhen';
 
@@ -224,10 +223,6 @@ export function CallsPage() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {/* Nothing at all, not an empty strip, when there are no standing meetings to show. */}
-          <div className="border-b border-border p-3 empty:hidden">
-            <StandingMeetings />
-          </div>
           {isPending ? (
             <SkeletonRows rows={5} label="Loading calls" />
           ) : error ? (
