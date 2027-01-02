@@ -20,7 +20,7 @@ test.describe('the call bar and the corner window', () => {
     const alice = await as('alice', { phone: 'android', theme: 'dark' });
     const caller = await as('pat');
     await caller.page.goto(`/chat/${room.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
 
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
     await expect(ring).toBeVisible({ timeout: 20_000 });

@@ -134,7 +134,7 @@ test.describe('presence follows the people a page shows', () => {
     await pat.page.goto(`/chat/${room.id}`);
     await expect(dot).toHaveAccessibleName(/^Available/, { timeout: 15_000 });
 
-    await pat.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await pat.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
     await expect(ring).toBeVisible({ timeout: 20_000 });
     await ring.getByRole('button', { name: 'Answer' }).click();

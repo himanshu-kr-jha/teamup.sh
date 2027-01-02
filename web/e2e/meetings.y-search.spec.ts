@@ -56,7 +56,8 @@ test('on a phone the search does not take the focus, so the keyboard stays down'
   const olivia = await as('owner', { phone: 'android' });
   const page = olivia.page;
   await page.goto('/chat');
-  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('menuitem', { name: 'New chat' }).click();
   const dialog = page.getByRole('dialog');
   const find = dialog.getByLabel('Search people');
   await expect(dialog.getByRole('option', { name: new RegExp(PEOPLE.alice.name) })).toBeVisible();

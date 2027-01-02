@@ -1,3 +1,4 @@
+import { useUIStore } from '@/shared/store';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, CalendarDays, Mail, Menu, MessageSquare, SquareCheckBig, type LucideIcon } from 'lucide-react';
@@ -63,7 +64,9 @@ export function BottomNav() {
   const tabs = phoneTabs({ hasMailbox });
   const current = currentPlace(pathname, tabs);
   const wide = useIsWide();
-  if (wide) return null;
+  // An open conversation takes the whole phone screen, as the board draws it.
+  const fullScreen = useUIStore((s) => s.fullScreenPage);
+  if (wide || fullScreen) return null;
 
   return (
     <nav

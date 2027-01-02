@@ -652,7 +652,7 @@ test.describe('8. audit items that never met a real browser', () => {
     const fixed = `${original} (fixed)`;
     const bubble = alice.page.locator('div.group', { hasText: original }).last();
     await bubble.hover();
-    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await alice.page.getByRole('menuitem', { name: 'Edit' }).click();
     const edit = alice.page.getByLabel('Edit message');
     // Picking Edit puts you in the box, not back on the menu's button.
@@ -672,7 +672,7 @@ test.describe('8. audit items that never met a real browser', () => {
     const again = `${fixed} again`;
     const bubble2 = alice.page.locator('div.group', { hasText: fixed }).last();
     await bubble2.hover();
-    await bubble2.getByRole('button', { name: 'Message actions' }).click();
+    await bubble2.getByRole('button', { name: 'More actions', exact: true }).click();
     await alice.page.getByRole('menuitem', { name: 'Edit' }).click();
     const edit2 = alice.page.getByLabel('Edit message');
     await expect(alice.page.getByRole('menu')).toHaveCount(0);

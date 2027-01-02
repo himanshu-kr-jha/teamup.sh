@@ -53,7 +53,7 @@ test('a profile picture shows wherever its person does', async ({ as }) => {
 
     // Who is in the channel.
     await page.goto(`/chat/${dm.id}`);
-    await page.getByRole('button', { name: 'Channel settings' }).click();
+    await page.getByRole('button', { name: 'Channel details' }).click();
     await showsPicture(page.getByRole('dialog'));
   } finally {
     await owner.del(`/tasks/${task.id}`).catch(() => {});

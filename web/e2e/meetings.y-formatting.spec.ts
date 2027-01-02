@@ -95,7 +95,7 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   // Copied out, a message carries HTML for documents and marks for chat apps.
   await pat.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await sent.hover();
-  await pat.page.locator('[data-message-id]', { has: sent }).getByRole('button', { name: 'Message actions' }).click();
+  await pat.page.locator('[data-message-id]', { has: sent }).getByRole('button', { name: 'More actions', exact: true }).click();
   await pat.page.getByRole('menuitem', { name: 'Copy text' }).click();
   await expect(pat.page.getByText('Copied, with its formatting.', { exact: true })).toBeVisible();
   const copied = await pat.page.evaluate(async () => {

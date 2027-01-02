@@ -43,16 +43,78 @@ async function list(over: Partial<ConversationListProps> = {}) {
   return { host, props };
 }
 
+async function openMenu(trigger: HTMLElement) {
+  await act(async () => {
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 const row = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-conversation="${id}"]`)!;
 
 describe('the conversation list', () => {
-  it('is headed Chat, with New chat and New channel beside the heading', async () => {
+  it('is headed Chat, with Filter conversations and New conversation beside the heading', async () => {
     const { host, props } = await list();
     expect(host.querySelector('h1')?.textContent).toBe('Chat');
-    await click(host.querySelector('button[aria-label="New chat"]'));
+    const labels = Array.from(host.querySelector('h1')!.parentElement!.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual(['Filter conversations', 'New conversation']);
+    await openMenu(host.querySelector('button[aria-label="New conversation"]')!);
+    await click(byText('[role="menuitem"]', 'New chat'));
     expect(props.onNewChat).toHaveBeenCalled();
-    await click(host.querySelector('button[aria-label="New channel"]'));
+    await openMenu(host.querySelector('button[aria-label="New conversation"]')!);
+    await click(byText('[role="menuitem"]', 'New channel'));
     expect(props.onNewChannel).toHaveBeenCalled();
+  });
+
+  it('filters the list by name as you type, and says when nothing matches', async () => {
+    const { host } = await list();
+    await click(host.querySelector('button[aria-label="Filter conversations"]'));
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Filter conversations"]')!;
+    expect(document.activeElement).toBe(box);
+    await type(box, 'rel');
+    expect(row(host, 'c2')).not.toBeNull();
+    expect(host.querySelector('[data-conversation="c1"]')).toBeNull();
+    expect(host.querySelector('[data-conversation="d1"]')).toBeNull();
+    await type(box, 'zzz');
+    expect(host.textContent).toContain('No conversations match');
+  });
+
+  it('closing the filter with Escape puts the focus back on its button, not on the page', async () => {
+    const { host } = await list();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="Filter conversations"]')!;
+    await click(button);
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Filter conversations"]')!;
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(host.querySelector('input[aria-label="Filter conversations"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('Stop filtering also hands the focus back to the Filter button', async () => {
+    const { host } = await list();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="Filter conversations"]')!;
+    await click(button);
+    await click(host.querySelector('button[aria-label="Stop filtering"]'));
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('gives its header buttons a finger-sized target on a phone', async () => {
+    const { host } = await list();
+    for (const label of ['Filter conversations', 'New conversation']) {
+      expect(host.querySelector(`button[aria-label="${label}"]`)!.className).toContain('max-sm:size-11');
+    }
   });
 
   it('keeps channels and people apart under their own headings, your own chat first with none', async () => {

@@ -42,6 +42,7 @@ import { QUICK_EMOJI, reactionSummary, summariseReactions, type ReactionMap } fr
 import { callEventView } from './callEvent';
 import { applyDelete, applyEdit, applyFileRemoved } from './liveChanges';
 import { useStillChangeable } from './changeWindow';
+import { TaskUnfurls } from './TaskUnfurl';
 import type { Message } from './types';
 
 /**
@@ -63,6 +64,11 @@ export function sameDay(a: string, b: string) {
 
 const clock = (at: string) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
+/** When a thread last moved: its time of day today, else how long ago. */
+function lastReplyText(at: string): string {
+  return sameDay(at, new Date().toISOString()) ? clock(at) : formatRelativeTime(at);
+}
+
 /** "Today", "Yesterday", or the date, so a long history is navigable. */
 export function DaySeparator({ when }: { when: string }) {
   const day = new Date(when);
@@ -82,6 +88,28 @@ export function DaySeparator({ when }: { when: string }) {
       <div className="h-px flex-1 bg-border" />
       <span className="text-caption font-semibold text-muted-foreground">{label}</span>
       <div className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+/**
+ * Where what you have not read begins, as it was when you opened the
+ * conversation: "New messages" and a red rule on a laptop, the rule and
+ * "New" at its end on a phone.
+ */
+export function NewMessagesLine() {
+  return (
+    <div
+      role="separator"
+      aria-label="New messages"
+      data-testid="new-messages"
+      className="flex items-center gap-3 pb-1 pt-2.5 text-caption font-bold text-destructive max-sm:flex-row-reverse max-sm:gap-2.5 max-sm:py-1"
+    >
+      <span aria-hidden="true">
+        <span className="max-sm:hidden">New messages</span>
+        <span className="sm:hidden">New</span>
+      </span>
+      <span className="h-px flex-1 bg-destructive/30" />
     </div>
   );
 }
@@ -133,7 +161,13 @@ export function MessageBubble({
   canDeleteBot = false,
   ownChat = false,
   layout = 'channel',
+  oneToOne = false,
 }: {
+  /**
+   * A conversation between two people: the header names the other one, so
+   * their name is not said again over each of their turns.
+   */
+  oneToOne?: boolean;
   /** Channel rows on the left under a name, or bubbles for two people's turns. */
   layout?: MessageLayout;
   /**
@@ -176,6 +210,9 @@ export function MessageBubble({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const [showingReads, setShowingReads] = useState(false);
+  // The phone's sheet of actions, opened from its button or by a press and hold.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const phone = useMediaQuery(PHONE);
   const pills = summariseReactions(message.reactions, currentUserId);
 
   const deleted = !!message.deletedAt;
@@ -233,14 +270,16 @@ export function MessageBubble({
   // Only what can be forwarded can be picked.
   const selectable = !!selection && !deleted && !message.pending && !editing && !isCard;
   const picking = !!selection?.active;
-  // A finger held on a message starts picking, as phones do. The click that
-  // ends the press must not then take the pick straight back off.
+  // A finger held on a message opens its actions on a phone, as phones do, and
+  // starts picking on a tablet. The click that ends the press must not then
+  // take the pick straight back off.
   const press = useRef<ReturnType<typeof setTimeout>>();
   const pressStarted = useRef(false);
   const endPress = () => clearTimeout(press.current);
   useEffect(() => endPress, []);
+  const holdOpensSheet = phone && !deleted && !editing;
   const pressHandlers =
-    selectable && !picking
+    (selectable || holdOpensSheet) && !picking
       ? {
           onPointerDown: (e: React.PointerEvent) => {
             if (e.pointerType !== 'touch') return;
@@ -248,10 +287,13 @@ export function MessageBubble({
             press.current = setTimeout(() => {
               pressStarted.current = true;
               navigator.vibrate?.(20);
-              selection!.start();
+              if (holdOpensSheet) setSheetOpen(true);
+              else selection!.start();
             }, 500);
           },
           onPointerUp: endPress,
+          // The phone's own menu for a long press would cover the sheet.
+          onContextMenu: holdOpensSheet ? (e: React.MouseEvent) => e.preventDefault() : undefined,
           onPointerCancel: endPress,
           onPointerMove: (e: React.PointerEvent) => {
             // A scroll is not a press.
@@ -303,8 +345,9 @@ export function MessageBubble({
       className={
         bubble
           ? cn('-top-5 coarse:self-end', isOwn ? 'right-0 coarse:order-first' : 'left-0')
-          : '-top-4 right-3 coarse:self-start'
+          : '-top-3.5 right-5 coarse:absolute coarse:right-2.5 coarse:top-0'
       }
+      sheet={{ open: sheetOpen, setOpen: setSheetOpen }}
       onReact={(emoji) => onToggleReaction(message.id, emoji, message.reactions)}
       onReply={onReply}
       onForward={onForward}
@@ -320,7 +363,9 @@ export function MessageBubble({
       <time dateTime={message.createdAt}>{time}</time>
       {message.editedAt && !deleted && <span>· edited</span>}
       {/* Only the sender is told whether it landed; showing it to everybody would just be noise. */}
-      {isOwn && !deleted && (
+      {/* A phone's channel says it in words, as the board does: "11:24 · Read by 6". */}
+      {isOwn && !deleted && phone && !bubble && !!message.readCount && <span>· Read by {message.readCount}</span>}
+      {isOwn && !deleted && !(phone && !bubble && message.readCount) && (
         <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'} className="inline-flex">
           {message.readCount ? (
             <CheckCheck className="size-3.5 text-primary" aria-label="Read" />
@@ -385,6 +430,9 @@ export function MessageBubble({
       ) : (
         message.content && <MessageText content={message.content} isOwn={bubble && isOwn} />
       )}
+      {!isCard && !cardShown && message.content && !message.pending && (
+        <TaskUnfurls content={message.content} className="mt-2" />
+      )}
       {message.attachments?.length > 0 && (
         <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
           {message.attachments.map((a: any) => (
@@ -416,21 +464,25 @@ export function MessageBubble({
       size="sm"
       onClick={onOpenThread}
       className={cn(
-        '-ml-2 mt-0.5 h-7 gap-1.5 px-2 font-semibold text-primary hover:bg-primary-subtle hover:text-primary-subtle-foreground',
+        '-ml-2 mt-1 h-7 gap-1.5 px-2 text-small font-semibold text-primary hover:bg-primary-subtle hover:text-primary-subtle-foreground coarse:h-9 coarse:text-body',
         bubble && isOwn && 'ml-0 self-end'
       )}
     >
-      <MessagesSquare aria-hidden="true" />
       {replyCountLabel(message.replyCount ?? 0)}
-      {message.lastReplyAt && (
-        <span className="font-normal text-muted-foreground">Last reply {formatRelativeTime(message.lastReplyAt)}</span>
+      {/* A phone has room for the count alone, and an arrow to say it leads somewhere. */}
+      {phone ? (
+        <span aria-hidden="true">›</span>
+      ) : (
+        message.lastReplyAt && (
+          <span className="font-normal text-muted-foreground">Last reply {lastReplyText(message.lastReplyAt)}</span>
+        )
       )}
     </Button>
   );
 
   // Under the message, where a reaction belongs: it is about the message, not another one.
   const reactions = pills.length > 0 && !deleted && (
-    <div className={cn('mt-1 flex flex-wrap gap-1', bubble && isOwn ? 'justify-end' : 'justify-start')}>
+    <div className={cn('mt-1.5 flex flex-wrap gap-1.5', bubble && isOwn ? 'justify-end' : 'justify-start')}>
       {pills.map((pill) => {
         const who = reactionSummary(pill.userIds, currentUserId, nameOf);
         return (
@@ -448,14 +500,14 @@ export function MessageBubble({
             aria-label={`${pill.emoji}, ${who}`}
             aria-pressed={pill.mine}
             className={cn(
-              'h-6 gap-1 rounded-full px-2 text-caption shadow-none',
+              'h-[26px] gap-1 rounded-full px-[9px] text-caption font-normal shadow-none coarse:h-[30px] coarse:px-2.5 coarse:text-small',
               pill.mine
-                ? 'border-primary/40 bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle/80'
-                : 'border-border text-muted-foreground'
+                ? 'border-primary/30 bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle/80'
+                : 'border-border bg-background text-foreground'
             )}
           >
             <span aria-hidden="true">{pill.emoji}</span>
-            <span className="font-semibold tabular-nums">{pill.count}</span>
+            <span className="tabular-nums">{pill.count}</span>
           </Button>
         );
       })}
@@ -472,14 +524,15 @@ export function MessageBubble({
     </div>
   ) : (
     <div className="relative shrink-0">
-      <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} className="size-9" />
-      <PresenceDot status={status} note={note} className="absolute -bottom-0.5 -right-0.5" />
+      <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} className="size-9 coarse:max-sm:size-[34px]" />
+      {/* A channel's rows carry no presence, as the board draws them; a two-person bubble does. */}
+      {bubble && <PresenceDot status={status} note={note} className="absolute -bottom-0.5 -right-0.5" />}
     </div>
   );
 
   const authorName = (
     <span data-testid="message-author" className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate font-semibold text-foreground">{bot ? bot.name : message.userName}</span>
+      <span className={cn('truncate text-foreground', bubble ? 'font-semibold' : 'font-bold')}>{bot ? bot.name : isOwn && phone && !bubble ? 'You' : message.userName}</span>
       {bot && (
         <Badge variant="outline" className="px-1.5 py-0 text-tiny font-semibold uppercase tracking-wide">
           Bot
@@ -516,7 +569,7 @@ export function MessageBubble({
           isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.75rem)] items-start'
         )}
       >
-        {!isOwn && !grouped && <p className="mb-1 px-1 text-caption text-muted-foreground">{authorName}</p>}
+        {!isOwn && !grouped && !oneToOne && <p className="mb-1 px-1 text-caption text-muted-foreground">{authorName}</p>}
 
         {/* The positioning context for the time and the tools, so they stay level
             with the bubble rather than being pushed down by the reactions under it. */}
@@ -585,7 +638,7 @@ export function MessageBubble({
       className={cn(
         // Full width, so the whole row lights on hover; the rule on its left is
         // always there, transparent, so lighting a found message moves nothing.
-        'group relative -mx-4 flex gap-3 border-l-4 border-l-transparent px-3 transition-colors duration-700',
+        'group relative -mx-4 flex gap-3 border-l-4 border-l-transparent px-4 transition-colors duration-700 coarse:gap-2.5',
         'hover:bg-muted/60 focus-within:bg-muted/60 focus:outline-none has-[[aria-expanded=true]]:bg-muted/60',
         found && 'border-l-primary bg-primary-subtle hover:bg-primary-subtle',
         grouped ? 'py-0.5' : 'mt-2 pb-0.5 pt-1.5',
@@ -803,8 +856,10 @@ function MessageTools({
   onForward,
   actions,
   from,
+  sheet,
 }: {
   className?: string;
+  sheet: SheetState;
   onReact: (emoji: string) => void;
   onReply?: () => void;
   onForward?: () => void;
@@ -848,10 +903,10 @@ function MessageTools({
     <div
       ref={ref}
       role="toolbar"
-      aria-label="Message tools"
+      aria-label="Message actions"
       onKeyDown={onKeyDown}
       className={cn(
-        'absolute z-10 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-0.5 text-popover-foreground shadow-menu',
+        'absolute z-10 flex items-center gap-0.5 rounded-[10px] border border-border bg-popover p-[3px] text-popover-foreground shadow-[0_4px_14px_rgba(20,22,40,.08)] dark:shadow-menu',
         'opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100',
         'coarse:static coarse:border-0 coarse:bg-transparent coarse:p-0 coarse:opacity-100 coarse:shadow-none',
         className
@@ -886,23 +941,30 @@ function MessageTools({
           <Forward />
         </IconButton>
       )}
-      <MessageActions actions={actions} onReact={onReact} from={from} />
+      <MessageActions actions={actions} onReact={onReact} from={from} sheet={sheet} />
     </div>
   );
 }
 
 /** Everything that can be done to a message: a menu on a laptop, a sheet from the bottom on a phone. */
+interface SheetState {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
 function MessageActions({
   actions,
   onReact,
   from,
+  sheet,
 }: {
   actions: MessageAction[];
   onReact: (emoji: string) => void;
   from: string | false;
+  sheet: SheetState;
 }) {
   const phone = useMediaQuery(PHONE);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const { open: sheetOpen, setOpen: setSheetOpen } = sheet;
   const risky = useRiskyDownload();
   // Choosing Edit puts you in the edit box. Opened while the menu is still up,
   // the box cannot take the focus the menu holds, and the menu then hands it
@@ -923,10 +985,13 @@ function MessageActions({
   };
   const trigger = (
     <IconButton
-      label="Message actions"
+      label="More actions"
       size="sm"
       data-tool
-      className="coarse:text-muted-foreground"
+      // On a touch screen a press and hold opens these; the button stays for
+      // the keyboard and screen readers, out of sight until it is reached.
+      // A tablet's press and hold picks messages instead, so there it stays in sight.
+      className={cn('coarse:text-muted-foreground', phone && 'coarse:opacity-0 coarse:focus-visible:opacity-100')}
       // Only on a phone: on a laptop the menu's trigger gives these itself, and
       // an undefined here would take its place.
       {...(phone ? { onClick: () => setSheetOpen(true), 'aria-haspopup': 'dialog' as const, 'aria-expanded': sheetOpen } : {})}

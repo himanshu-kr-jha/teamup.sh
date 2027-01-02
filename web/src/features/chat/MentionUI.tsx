@@ -61,11 +61,13 @@ export function MessageText({
           data-testid="mention"
           title={`@${usernameOf(part.person)}`}
           className={cn(
-            'rounded px-0.5 font-semibold',
+            // A light tint in the words' own weight, as the board has it; naming
+            // you stands out, in bold and the warning tint.
+            'rounded px-[3px]',
             isOwn
-              ? 'bg-primary-foreground/20'
+              ? 'bg-primary-foreground/20 font-semibold'
               : part.person.id === user?.id
-                ? 'bg-warning-subtle text-warning-subtle-foreground'
+                ? 'bg-warning-subtle font-semibold text-warning-subtle-foreground'
                 : 'bg-primary-subtle text-primary-subtle-foreground'
           )}
         >
@@ -81,7 +83,7 @@ export function MessageText({
 type Piece = { text: string } | { text: string; key: string } | { text: string; person: Mentionable };
 
 /** The keys tasks are named with here: each project's, and TASK for work in none. */
-function useTaskKeyPrefixes(): Set<string> {
+export function useTaskKeyPrefixes(): Set<string> {
   const { data } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), staleTime: 5 * 60_000 });
   return useMemo(() => new Set(['TASK', ...(data?.data ?? []).map((p) => p.key)]), [data]);
 }

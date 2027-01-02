@@ -34,7 +34,7 @@ test.describe('on leave, and not chased', () => {
     await expect(banner).toContainText('please do not chase them while they are away');
 
     // Call: told first, and nothing is started.
-    await alice.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await alice.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     const dialog = alice.page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Ann is on leave' })).toBeVisible();
     await expect(dialog).toContainText('Calls do not ring while somebody is on leave');

@@ -117,7 +117,7 @@ test.describe('files in chat', () => {
     // The message's own menu.
     const bubble = olivia.page.locator('div.group', { has: picture }).last();
     await bubble.hover();
-    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await bubble.getByRole('button', { name: 'More actions', exact: true }).click();
     const fromMenu = olivia.page.waitForEvent('download');
     await olivia.page.getByRole('menuitem', { name: 'Download' }).click();
     expect((await fromMenu).suggestedFilename()).toBe(name);

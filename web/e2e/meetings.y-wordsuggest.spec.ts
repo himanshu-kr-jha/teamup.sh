@@ -144,7 +144,7 @@ test.describe('word suggestions', () => {
 
     // A thread's box offers and learns the same.
     await page.getByText('the plinth from Zentrix').hover();
-    await page.getByRole('button', { name: 'Message actions' }).nth(-2).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).nth(-2).click();
     await page.getByRole('menuitem', { name: 'Reply in thread' }).click();
     const reply = page.getByRole('textbox', { name: 'Reply in thread' });
     // The menu hands focus back as it closes, and the box then takes it.

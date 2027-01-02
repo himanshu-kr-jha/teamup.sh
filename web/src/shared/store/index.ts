@@ -17,6 +17,9 @@ interface UIState {
   setTabTitle: (title: string | null) => void;
   activeChannelId: string | null;
   setActiveChannelId: (id: string | null) => void;
+  /** A page that takes the whole phone screen, as an open conversation does: no top bar, no tabs. */
+  fullScreenPage: boolean;
+  setFullScreenPage: (on: boolean) => void;
 }
 
 const SIDEBAR_KEY = 'teamup.sidebar';
@@ -59,6 +62,8 @@ export const useUIStore = create<UIState>((set) => ({
   setTabTitle: (title) => set({ tabTitle: title }),
   activeChannelId: null,
   setActiveChannelId: (id) => set({ activeChannelId: id }),
+  fullScreenPage: false,
+  setFullScreenPage: (on) => set({ fullScreenPage: on }),
 }));
 
 /**

@@ -81,7 +81,8 @@ for (const v of VIEWS) {
 
         // create channel with a taken name
         await page.goto('/chat');
-        await page.getByRole('button', { name: 'New Channel' }).click();
+        await page.getByRole('button', { name: 'New conversation' }).click();
+        await page.getByRole('menuitem', { name: 'New channel' }).click();
         const dlg = page.getByRole('dialog');
         await dlg.getByLabel('Name').fill('e2e-room');
         await dlg.getByRole('button', { name: /create/i }).last().click();
