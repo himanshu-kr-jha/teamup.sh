@@ -41,6 +41,16 @@ export interface StandingMeeting {
    * notes are the same, and the join window and the camera rule do nothing.
    */
   takeAttendance?: boolean;
+  /**
+   * Whether everybody it is for gets a draft of their update before each day's
+   * call. Left out (a stand-up from before the switch), on.
+   */
+  draftsOn?: boolean;
+}
+
+/** A stand-up that says nothing of drafts writes them. */
+export function writesDrafts(meeting: Pick<StandingMeeting, 'draftsOn'>): boolean {
+  return meeting.draftsOn !== false;
 }
 
 /** A stand-up from before the switch, or one that says nothing of it, takes attendance. */
@@ -52,6 +62,7 @@ export type StandingForm = Pick<StandingMeeting, 'name' | 'timeOfDay' | 'timeZon
   cameraRequired?: boolean;
   takeNotes?: boolean;
   takeAttendance?: boolean;
+  draftsOn?: boolean;
   attendBeforeMinutes?: number;
   attendAfterMinutes?: number;
 };

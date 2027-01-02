@@ -308,10 +308,13 @@ func TestTheNoteTakersModelWritesTheDraftAndAPlainListStandsInWhenItFails(t *tes
 		t.Errorf("a plain list when the model fails, got %+v", day.Mine)
 	}
 
-	// Switched off by the administrator: the note-taker says there is no model.
+	// Switched off by the administrator: the note-taker says there is no
+	// model, and the draft is the plain list.
 	model.err = notetaker.ErrNoModel
-	if day.Mine == nil {
-		t.FailNow()
+	doJSON(t, e.as(t, s.ann, "member"), http.MethodPost, "/api/standing-meetings/"+s.meeting.ID+"/updates/mine/draft", `{"again":true}`)
+	_, day = e.standupDay(t, s.ann, "member", s.meeting.ID, "")
+	if day.Mine == nil || day.Mine.WrittenBy != "list" || day.AIAvailable {
+		t.Errorf("no model: a plain list, and the page says so, got %+v", day)
 	}
 }
 

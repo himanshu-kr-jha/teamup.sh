@@ -16,6 +16,7 @@ import {
   describeWindow,
   standingFormProblem,
   takesAttendance,
+  writesDrafts,
   type AudienceForm,
   type StandingForm,
   type StandingMeeting,
@@ -29,6 +30,7 @@ const blank = (): StandingForm => ({
   durationMinutes: 30,
   cameraRequired: false,
   takeAttendance: true,
+  draftsOn: true,
   attendBeforeMinutes: 30,
   attendAfterMinutes: 30,
 });
@@ -77,6 +79,7 @@ export function StandingMeetingDialog({
       durationMinutes: start.durationMinutes,
       cameraRequired: !!start.cameraRequired,
       takeAttendance: takesAttendance(start),
+      draftsOn: writesDrafts(start),
       attendBeforeMinutes: start.attendBeforeMinutes ?? 30,
       attendAfterMinutes: start.attendAfterMinutes ?? 30,
       takeNotes: start.takeNotes,
@@ -350,6 +353,22 @@ export function StandingMeetingDialog({
           </div>
         </>
       )}
+
+      <div className="flex items-start gap-3">
+        <Switch
+          id="standingDrafts"
+          checked={form.draftsOn !== false}
+          onCheckedChange={(on) => setForm({ ...form, draftsOn: on })}
+          className="mt-0.5"
+        />
+        <Label htmlFor="standingDrafts" className="cursor-pointer text-sm font-normal leading-snug">
+          <span className="font-medium">Draft everybody’s update</span>
+          <span className="block text-muted-foreground">
+            Before each day’s call, everybody it is for gets a draft of Yesterday, Today and Blocked written from their own
+            work. Only they see it until they post it.
+          </span>
+        </Label>
+      </div>
 
       {notesDefault?.available && (
         <TakeNotesSwitch
