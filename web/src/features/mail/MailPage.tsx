@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, LoaderCircle, Mail, MailOpen, PenLine, Search, Trash, X } from 'lucide-react';
@@ -17,6 +18,7 @@ import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { ListHeader, searchWords } from './ListHeader';
+import { SWIPE_TIP, markSwipeTipSeen, swipeTipDue } from './swipeTip';
 import { LIST_FILTERS, MAIL_REFRESH_MS, filterThreads, offersArchive, isFolderKey, isOtherFolder, mailHref, positionWords, stepCursor, type FolderKey, type ListFilter } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
 import { AccessBand } from './AccessBand';
@@ -143,6 +145,33 @@ function FilterTabs({ filter, onFilter }: { filter: ListFilter; onFilter: (f: Li
       })}
     </div>
   );
+}
+
+/** Once, on a phone: rows swipe (PhoneMail board). Goes after a few seconds. */
+function SwipeTip() {
+  const phone = !useMediaQuery('(min-width: 1024px)');
+  const [shown, setShown] = useState(() => phone && swipeTipDue(localStore()));
+  useEffect(() => {
+    if (!shown) return;
+    markSwipeTipSeen(localStore());
+    const t = setTimeout(() => setShown(false), 6000);
+    return () => clearTimeout(t);
+  }, [shown]);
+  if (!shown || !phone) return null;
+  return (
+    <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(8.5rem+env(safe-area-inset-bottom))] z-30 flex justify-center lg:hidden">
+      {/* Never in the way: a tap goes through to the row under it. */}
+      <p className="rounded-lg bg-foreground px-4 py-2.5 text-small text-background shadow-overlay">{SWIPE_TIP}</p>
+    </div>
+  );
+}
+
+function localStore(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 /** Over the list while rows are chosen: how many, and what can be done to them together (MailMain board). */
@@ -576,6 +605,7 @@ function MailScreen({
             selected={tidy ? chosen : undefined}
             onSelect={tidy ? choose : undefined}
           />
+          {tidy && items.length > 0 && folder !== 'drafts' && <SwipeTip />}
         </div>
       </div>
       {threadId ? (
