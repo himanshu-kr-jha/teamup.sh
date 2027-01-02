@@ -181,7 +181,7 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, in SaveInpu
 		)
 		SELECT id, label, remind_at, created_at, created FROM ins
 		UNION ALL
-		SELECT id, label, remind_at, created_at, false FROM saved_items
+		SELECT id, label, CASE WHEN reminded_at IS NULL THEN remind_at END, created_at, false FROM saved_items
 		WHERE user_id = $2 AND org_id = $1 AND kind = $3 AND item_id = $4 AND NOT EXISTS (SELECT 1 FROM ins)
 	`, orgID, userID, in.Kind, in.ItemID, in.Place, label, in.RemindAt, count < MaxSaved).
 		Scan(&it.ID, &it.Label, &it.RemindAt, &it.CreatedAt, &created)
@@ -201,7 +201,8 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, in SaveInpu
 // can no longer open.
 func (s *Service) List(ctx context.Context, orgID, userID uuid.UUID) ([]Item, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, kind, item_id, place, label, remind_at, created_at
+		SELECT id, kind, item_id, place, label,
+		       CASE WHEN reminded_at IS NULL THEN remind_at END, created_at
 		FROM saved_items WHERE org_id = $1 AND user_id = $2
 		ORDER BY created_at DESC, id LIMIT $3`, orgID, userID, MaxSaved)
 	if err != nil {
@@ -286,7 +287,7 @@ func (s *Service) RemindDue(ctx context.Context, now time.Time) (int, error) {
 			SELECT id FROM saved_items
 			WHERE remind_at IS NOT NULL AND reminded_at IS NULL AND remind_at <= $1
 			ORDER BY remind_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-		RETURNING id, org_id, user_id, kind, item_id, place, label`, now)
+		RETURNING id, org_id, user_id, kind, item_id, place, label, reminded_at`, now)
 	if err != nil {
 		return 0, fmt.Errorf("due reminders: %w", err)
 	}
@@ -294,11 +295,12 @@ func (s *Service) RemindDue(ctx context.Context, now time.Time) (int, error) {
 		id, org, user     uuid.UUID
 		kind, item, place string
 		label             string
+		claimed           time.Time
 	}
 	var list []due
 	for rows.Next() {
 		var d due
-		if err := rows.Scan(&d.id, &d.org, &d.user, &d.kind, &d.item, &d.place, &d.label); err != nil {
+		if err := rows.Scan(&d.id, &d.org, &d.user, &d.kind, &d.item, &d.place, &d.label, &d.claimed); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scan reminder: %w", err)
 		}
@@ -332,9 +334,16 @@ func (s *Service) RemindDue(ctx context.Context, now time.Time) (int, error) {
 		}
 		if err := s.notifier.Notify(ctx, d.org, d.user, KindReminder, reminderTitle(d.kind), label, data); err != nil {
 			s.logger.Warn().Err(err).Msg("could not raise a reminder")
+			// Handed back to the next sweep, on whichever server takes it,
+			// unless the person set a new time meanwhile.
+			if _, err := s.db.Exec(ctx, `UPDATE saved_items SET reminded_at = NULL WHERE id = $1 AND reminded_at = $2`, d.id, d.claimed); err != nil {
+				s.logger.Warn().Err(err).Msg("could not hand a reminder back")
+			}
 			continue
 		}
 		sent++
+		// The list stops showing it as coming, on every device.
+		s.changed(d.user, protocol.TypeSavedChanged)
 	}
 	return sent, nil
 }

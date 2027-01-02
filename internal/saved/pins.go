@@ -41,9 +41,15 @@ func (s *Service) pinnedLabel(ctx context.Context, orgID, userID uuid.UUID, kind
 	var q string
 	switch kind {
 	case "conversation", "channel":
+		// A direct message or notes to self is a conversation, anything else a
+		// channel, so one place is never pinned twice under two kinds.
+		which := `c.type IN ('dm', 'self')`
+		if kind == "channel" {
+			which = `c.type NOT IN ('dm', 'self')`
+		}
 		q = `SELECT ` + conversationName + `, c.type FROM channels c
 			JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
-			WHERE c.id = $1 AND c.org_id = $3 AND c.deleted_at IS NULL`
+			WHERE c.id = $1 AND c.org_id = $3 AND c.deleted_at IS NULL AND ` + which
 	case "project":
 		q = `SELECT name, key FROM projects WHERE id = $1 AND org_id = $3 AND deleted_at IS NULL AND $2::uuid IS NOT NULL`
 	case "view":
@@ -169,6 +175,8 @@ func (s *Service) Unpin(ctx context.Context, orgID, userID, id uuid.UUID) error 
 // ReorderPins puts the caller's pins in the order given. Every id must be one
 // of theirs; those left out keep their place after the ones named.
 func (s *Service) ReorderPins(ctx context.Context, orgID, userID uuid.UUID, ids []uuid.UUID) error {
+	// A pin named twice keeps the first place it is named in.
+	ids = dedupe(ids)
 	if len(ids) == 0 || len(ids) > MaxPins {
 		return apperrors.New(apperrors.CodeBadRequest, "say the order of your pins")
 	}
@@ -183,7 +191,7 @@ func (s *Service) ReorderPins(ctx context.Context, orgID, userID uuid.UUID, ids 
 		orgID, userID, ids).Scan(&mine); err != nil {
 		return fmt.Errorf("reorder pins: %w", err)
 	}
-	if mine != len(dedupe(ids)) {
+	if mine != len(ids) {
 		return errNotFound
 	}
 	if _, err := tx.Exec(ctx, `
