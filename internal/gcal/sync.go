@@ -275,10 +275,18 @@ type meeting struct {
 	start, end time.Time
 	// repeats says how, for an occurrence of a recurring meeting.
 	repeats string
+	// rsvp is this person's answer to it: yes, maybe, no or none.
+	rsvp string
 }
 
 func (m meeting) fingerprint() string {
-	return m.title + "|" + m.start.UTC().Format(time.RFC3339) + "|" + m.end.UTC().Format(time.RFC3339)
+	f := m.title + "|" + m.start.UTC().Format(time.RFC3339) + "|" + m.end.UTC().Format(time.RFC3339)
+	// No answer, or yes, is the event as it always was, so nothing already
+	// sent is sent again for want of one.
+	if m.rsvp == "no" || m.rsvp == "maybe" {
+		f += "|" + m.rsvp
+	}
+	return f
 }
 
 func (s *Service) eventURL(id string) string {
@@ -293,11 +301,22 @@ func (s *Service) eventFor(m meeting) googleEvent {
 		description = "A TeamUp meeting that repeats: " + lowerFirst(m.repeats) + ". Join this one here: " + join +
 			"\n\nEach meeting in the series is its own event here, and follows TeamUp when it is moved or cancelled."
 	}
+	// The answer shows in Google as it does here: a No frees the time and says
+	// so, a Maybe says so. Transparency is always sent, so that a Yes after a
+	// No makes the time busy again.
+	summary, transparency := m.title, "opaque"
+	switch m.rsvp {
+	case "no":
+		summary, transparency = "Declined: "+m.title, "transparent"
+	case "maybe":
+		summary = "Maybe: " + m.title
+	}
 	e := googleEvent{
-		Summary:     m.title,
-		Description: description,
-		Start:       googleTime{DateTime: m.start.UTC().Format(time.RFC3339)},
-		End:         googleTime{DateTime: m.end.UTC().Format(time.RFC3339)},
+		Summary:      summary,
+		Transparency: transparency,
+		Description:  description,
+		Start:        googleTime{DateTime: m.start.UTC().Format(time.RFC3339)},
+		End:          googleTime{DateTime: m.end.UTC().Format(time.RFC3339)},
 	}
 	e.ExtendedProperties = &struct {
 		Private map[string]string `json:"private,omitempty"`
@@ -322,7 +341,7 @@ func (s *Service) eventFor(m meeting) googleEvent {
 func (s *Service) push(ctx context.Context, client *http.Client, orgID, userID uuid.UUID) error {
 	now := s.clock()
 	rows, err := s.db.Query(ctx, `
-		SELECT c.id, COALESCE(c.title, ''), c.scheduled_start, c.scheduled_end, c.series_id
+		SELECT c.id, COALESCE(c.title, ''), c.scheduled_start, c.scheduled_end, c.series_id, COALESCE(p.rsvp, '')
 		FROM calls c JOIN call_participants p ON p.call_id = c.id AND p.user_id = $2
 		WHERE c.org_id = $1 AND c.standing_meeting_id IS NULL AND c.status <> 'cancelled'
 		  AND c.scheduled_start IS NOT NULL AND c.scheduled_end IS NOT NULL
@@ -337,7 +356,7 @@ func (s *Service) push(ctx context.Context, client *http.Client, orgID, userID u
 	for rows.Next() {
 		var m meeting
 		var seriesID *uuid.UUID
-		if err := rows.Scan(&m.id, &m.title, &m.start, &m.end, &seriesID); err != nil {
+		if err := rows.Scan(&m.id, &m.title, &m.start, &m.end, &seriesID, &m.rsvp); err != nil {
 			rows.Close()
 			return err
 		}

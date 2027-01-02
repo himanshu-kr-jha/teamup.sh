@@ -121,7 +121,7 @@ type Service struct {
 	// limit on how often (room_controls.go).
 	reactionsMu sync.Mutex
 	reactions   map[string][]time.Time
-	lanes   map[uuid.UUID]*ringLane
+	lanes       map[uuid.UUID]*ringLane
 	// guestMail emails invitations to people from outside; baseURL starts
 	// the links in them.
 	guestMail GuestMailer
