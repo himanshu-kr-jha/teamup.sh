@@ -30,6 +30,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/meetings", h.ScheduleMeeting)
 	rg.PATCH("/meetings/:id", h.UpdateMeeting)
 	rg.DELETE("/meetings/:id", h.CancelMeeting)
+	rg.PUT("/meetings/:id/rsvp", h.Respond)
 }
 
 func caller(c *gin.Context) (orgID, userID uuid.UUID, ok bool) {

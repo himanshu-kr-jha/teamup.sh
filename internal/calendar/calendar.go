@@ -64,6 +64,8 @@ type Service struct {
 	// changed is told whose meetings were scheduled, moved or cancelled, so a
 	// copy kept elsewhere (Google Calendar) can follow.
 	changed func(people []uuid.UUID)
+	// notesDefault is the organization's note-taker default (rsvp.go).
+	notesDefault NotesDefault
 }
 
 // OnMeetingsChanged is called with everybody a scheduled, moved or cancelled
@@ -163,6 +165,16 @@ type Item struct {
 	OrganizerName string     `json:"organizerName,omitempty"`
 	Organizer     string     `json:"organizer,omitempty"` // the organizer's address
 	AllDay        bool       `json:"allDay,omitempty"`
+	// Rsvp is this person's answer to a TeamUp meeting: yes, maybe or no,
+	// empty for none yet (the organizer's is yes until they say otherwise).
+	// Going is how everybody on it answered.
+	Rsvp  string      `json:"rsvp,omitempty"`
+	Going *RsvpCounts `json:"going,omitempty"`
+	// NotesOn says the note-taker is to take notes in this call, as chosen
+	// for it or by the organization's default; NotesReady that its minutes
+	// are written.
+	NotesOn    bool `json:"notesOn,omitempty"`
+	NotesReady bool `json:"notesReady,omitempty"`
 	// notBusy is an item on the person's own calendar that does not take
 	// their time: an invitation by mail not accepted. Availability and
 	// conflicts leave it out.
@@ -534,7 +546,14 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 		SELECT p.user_id, c.id, COALESCE(c.title, ''), c.status, c.created_by, c.standing_meeting_id, c.series_id,
 		       c.occurrence_date::text, c.scheduled_start, c.scheduled_end, c.started_at, c.ended_at,
 		       p.joined_at, p.left_at,
-		       ARRAY(SELECT i.user_id::text FROM call_participants i WHERE i.call_id = c.id ORDER BY i.user_id)
+		       ARRAY(SELECT i.user_id::text FROM call_participants i WHERE i.call_id = c.id ORDER BY i.user_id),
+		       COALESCE(p.rsvp, CASE WHEN p.user_id = c.created_by THEN 'yes' ELSE '' END),
+		       (SELECT count(*) FILTER (WHERE COALESCE(i.rsvp, CASE WHEN i.user_id = c.created_by THEN 'yes' END) = 'yes')
+		        FROM call_participants i WHERE i.call_id = c.id),
+		       (SELECT count(*) FILTER (WHERE i.rsvp = 'maybe') FROM call_participants i WHERE i.call_id = c.id),
+		       (SELECT count(*) FILTER (WHERE i.rsvp = 'no') FROM call_participants i WHERE i.call_id = c.id),
+		       c.notes_on,
+		       EXISTS (SELECT 1 FROM meeting_notes n WHERE n.call_id = c.id AND n.status = 'done' AND n.minutes IS NOT NULL)
 		FROM call_participants p
 		JOIN calls c ON c.id = p.call_id
 		WHERE c.org_id = $1 AND p.user_id = ANY($2) AND c.status <> 'cancelled'
@@ -552,13 +571,18 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 		scheduledStart, scheduledEnd       *time.Time
 		startedAt, endedAt, joined, leftAt *time.Time
 		invitees                           []string
+		rsvp                               string
+		going                              RsvpCounts
+		notesOn                            *bool
+		notesReady                         bool
 	}
 	var found []callRow
 	var callIDs, seriesIDs []uuid.UUID
 	for rows.Next() {
 		var r callRow
 		if err := rows.Scan(&r.user, &r.callID, &r.title, &r.status, &r.organizer, &r.standingID, &r.seriesID, &r.occurrence,
-			&r.scheduledStart, &r.scheduledEnd, &r.startedAt, &r.endedAt, &r.joined, &r.leftAt, &r.invitees); err != nil {
+			&r.scheduledStart, &r.scheduledEnd, &r.startedAt, &r.endedAt, &r.joined, &r.leftAt, &r.invitees,
+			&r.rsvp, &r.going.Yes, &r.going.Maybe, &r.going.No, &r.notesOn, &r.notesReady); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan call: %w", err)
 		}
@@ -583,10 +607,24 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 		return nil, err
 	}
 
+	// Asked once, and only if some call has nobody's choice of notes.
+	var byDefault *bool
+	notesOn := func(chosen *bool) bool {
+		if chosen != nil {
+			return *chosen
+		}
+		if byDefault == nil {
+			d := s.notesOnByDefault(ctx, orgID)
+			byDefault = &d
+		}
+		return *byDefault
+	}
+
 	attended := map[uuid.UUID]map[string]bool{}
 	for _, r := range found {
 		base := Item{ID: r.callID.String(), Kind: "busy", Title: r.title, CallID: &r.callID,
-			StandingMeetingID: r.standingID, OrganizerID: &r.organizer, InviteeIDs: r.invitees, Status: r.status}
+			StandingMeetingID: r.standingID, OrganizerID: &r.organizer, InviteeIDs: r.invitees, Status: r.status,
+			NotesOn: notesOn(r.notesOn), NotesReady: r.notesReady}
 		if r.seriesID != nil && series[*r.seriesID] != nil {
 			st := series[*r.seriesID]
 			repeat := repeatOf(st.Series)
@@ -630,6 +668,8 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 			// 10:00.
 			base.Source = "meeting"
 			base.StartsAt, base.EndsAt = *r.scheduledStart, *r.scheduledEnd
+			going := r.going
+			base.Rsvp, base.Going = r.rsvp, &going
 			items = []Item{base}
 			// Over, or running on past its end: what really happened to somebody
 			// who was there, each stretch of it, the one they are still in growing.

@@ -953,6 +953,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	callsService.SetJoinHook(notetakerService.PersonJoined)
 	// Notes on or off in one call, and paused and resumed during it.
 	callsService.SetNotesHooks(notetakerService.Available, notetakerService.NotesChanged)
+	// "Notes on" on a meeting nobody chose notes for follows the same default.
+	calendarService.SetNotesDefault(notetakerService.Available)
 	tasksService.SetNotifier(notificationsService)
 	// Personal API keys sign requests in as their owners, and are warned about
 	// before they expire.
