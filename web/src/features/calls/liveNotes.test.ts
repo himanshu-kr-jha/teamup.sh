@@ -8,7 +8,7 @@ describe('the Notes tab in a call', () => {
   });
 
   it('says so when there is no note-taker in this call', () => {
-    expect(liveNotesNote('none', 0)).toBe('The note-taker is not taking notes in this call. Anybody in it can turn notes on.');
+    expect(liveNotesNote('none', 0)).toBe('The note-taker is not taking notes in this call.');
   });
 
   it('says what happened once the call is over', () => {

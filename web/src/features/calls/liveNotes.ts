@@ -14,7 +14,7 @@ export const LIVE_NOTES_EVERY_MS = 5000;
 export function liveNotesNote(status: MeetingMinutes['status'] | 'none', lines: number): string {
   switch (status) {
     case 'none':
-      return 'The note-taker is not taking notes in this call. Anybody in it can turn notes on.';
+      return 'The note-taker is not taking notes in this call.';
     case 'taking':
       return lines === 0
         ? 'Nothing written down yet. What the note-taker saves shows here every few seconds.'
