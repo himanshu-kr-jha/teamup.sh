@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -456,11 +456,15 @@ function LeaveDetails({ item }: { item: ActivityItem }) {
 }
 
 /** The right-hand side on a computer: the item open beside the list, or what opens there. */
-function DetailsPane({ item }: { item: ActivityItem | undefined }) {
+function DetailsPane({ item, tab }: { item: ActivityItem | undefined; tab: ActivityTab }) {
   return (
     <section aria-label="Details" className="hidden min-w-0 flex-1 overflow-y-auto px-9 py-7 lg:block">
       {item ? (
         <LeaveDetails key={item.id} item={item} />
+      ) : tab === 'saved' ? (
+        <EmptyState icon={<Bookmark />} title="Saved things open where they are">
+          Pick one to go back to it. Set a reminder with the bell and it comes back in Activity when it is due.
+        </EmptyState>
       ) : (
         <EmptyState icon={<MousePointerClick />} title="Approvals open here">
           Pick a leave request to approve or decline it without leaving Activity. Everything else opens where it happened.
@@ -611,6 +615,12 @@ export function ActivityPage() {
     void queryClient.invalidateQueries({ queryKey: SAVED_KEY });
   };
 
+  // A phone's chips scroll sideways: the chosen one, Saved opened from a link say, is brought into view.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [tab]);
+
   const choose = (value: string) => {
     const next = new URLSearchParams(params);
     if (value === 'all') next.delete('tab');
@@ -639,7 +649,7 @@ export function ActivityPage() {
               </IconButton>
             )}
           </div>
-          <TabsList aria-label="Show" className="h-auto w-full flex-nowrap justify-start gap-1.5 overflow-x-auto bg-transparent px-4 py-3 [scrollbar-width:none]">
+          <TabsList ref={tabsRef} aria-label="Show" className="h-auto w-full flex-nowrap justify-start gap-1.5 overflow-x-auto bg-transparent px-4 py-3 [scrollbar-width:none]">
             {shownTabs.map((t) => {
               const count = t.id === 'approvals' ? waiting : 0;
               return (
@@ -692,7 +702,7 @@ export function ActivityPage() {
           <DesktopNotificationsBlocked />
         </div>
       </Tabs>
-      {wide && <DetailsPane item={selected} />}
+      {wide && <DetailsPane item={selected} tab={tab} />}
     </div>
   );
 }

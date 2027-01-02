@@ -226,6 +226,27 @@ describe('the Activity page', () => {
     expect(rowTitles()).toEqual([FEED.title]);
   });
 
+  it('on a phone brings the chosen tab into view, so Saved opened from a link is not hidden off the edge', async () => {
+    screen.wide = false;
+    const seen: string[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      seen.push(this.textContent ?? '');
+    });
+    try {
+      await render('/activity?tab=saved');
+      expect(seen).toContain('Saved');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('beside Saved on a computer says where saved things open, not approvals', async () => {
+    await render('/activity?tab=saved');
+    const details = host!.querySelector('section[aria-label="Details"]')!;
+    expect(details.textContent).toContain('Saved things open where they are');
+    expect(details.textContent).not.toContain('Approvals open here');
+  });
+
   it('counts the approvals waiting on the Approvals tab', async () => {
     await render();
     expect(tab('Approvals').textContent).toBe('Approvals1');
