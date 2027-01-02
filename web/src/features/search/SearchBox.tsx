@@ -407,7 +407,7 @@ export function SearchBox({ variant = 'bar' }: { variant?: 'bar' | 'sidebar' } =
         placeholder={inSidebar ? 'Search or jump to' : 'Search people, groups, messages…'}
         aria-label={SEARCH_LABEL}
         {...shortcutHint('search', SEARCH_LABEL)}
-        className={cn('pl-10', inSidebar && 'h-9 bg-background pr-9 text-small [&::-webkit-search-cancel-button]:hidden')}
+        className={cn('pl-10', inSidebar && 'h-[2.125rem] bg-background pr-12 text-small [&::-webkit-search-cancel-button]:hidden')}
       />
       {inSidebar && !searching && !term && (
         // Ctrl+K (Cmd+K on a Mac) comes here while the sidebar shows this box; see the Sidebar.
