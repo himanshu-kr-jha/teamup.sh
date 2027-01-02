@@ -99,7 +99,12 @@ test.describe('the main jobs with only the keyboard', () => {
     await tabTo(page, dialog.getByRole('button', { name: 'Create task' }), 40);
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('main').getByText(title).first()).toBeVisible();
+    // Made, whichever saved view the board is on.
+    const owner = await apiAs('owner');
+    await expect
+      .poll(async () => JSON.stringify(await owner.get(`/tasks?search=${encodeURIComponent(title)}`)))
+      .toContain(title);
+    await owner.dispose();
   });
 
   test('join a call and leave it', async ({ as }) => {

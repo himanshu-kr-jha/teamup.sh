@@ -56,11 +56,13 @@ test.describe('Mail off', () => {
     await expect(tabs.getByRole('link', { name: 'Email', exact: true })).toBeVisible();
     await expect(tabs.getByRole('link', { name: 'Mail for everyone', exact: true })).toHaveCount(0);
 
-    // The tabs sit one after another with no hole where Mail used to be: Storage
-    // is followed by Meeting notes at the same spacing as any two neighbours.
-    const boxes = await tabs.getByRole('tab').evaluateAll((els) => els.map((e) => ({ name: (e.textContent ?? '').trim(), ...JSON.parse(JSON.stringify(e.getBoundingClientRect())) })));
-    const gaps = boxes.slice(1).map((b, i) => Math.round(b.left - (boxes[i].left + boxes[i].width)));
-    expect(new Set(gaps).size, `tab gaps ${gaps.join(', ')} for ${boxes.map((b) => b.name).join(' | ')}`).toBe(1);
+    // The Workspace group holds its other sections one after another, with no
+    // hole where Mail for everyone would be.
+    const workspace = tabs.getByRole('group', { name: 'Workspace' });
+    await expect(workspace.getByRole('link')).toHaveText(['Appearance and logo', 'Email', 'Storage for everyone']);
+    const tops = await workspace.getByRole('link').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    const gaps = tops.slice(1).map((t, i) => Math.round(t - tops[i]));
+    expect(new Set(gaps).size, `gaps ${gaps.join(', ')}`).toBe(1);
 
     // Asking for the Mail tab by its link lands on the first tab, not on an empty page.
     await page.goto('/organization?tab=mail');
