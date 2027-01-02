@@ -8,7 +8,7 @@ import { Badge } from '@teamup/ui/badge';
 import { EmptyState } from '@teamup/ui/empty-state';
 import { SkeletonRows } from '@teamup/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
-import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { cn } from '@/shared/utils/cn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { callsApi, channelsApi } from '@/shared/api/client';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -26,6 +26,7 @@ import { copyCallLink } from './copyLink';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { StandingMeetings } from './standing/StandingMeetings';
 import { callName } from './callTitle';
+import { callWhen } from './callWhen';
 
 interface Call {
   id: string;
@@ -216,7 +217,8 @@ export function CallsPage() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="border-b border-border p-3">
+          {/* Nothing at all, not an empty strip, when there are no standing meetings to show. */}
+          <div className="border-b border-border p-3 empty:hidden">
             <StandingMeetings />
           </div>
           {isPending ? (
@@ -319,26 +321,17 @@ function ChosenMissing({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** When a call was, in one short line: "Dec 31, 2026, 11:00 - 11:42 · 42 min". */
-function whenText(call: Call, stillOn: boolean, missed: boolean): string {
-  if (call.startedAt && !stillOn) {
-    const start = `${formatDate(call.startedAt)}, ${formatTime(call.startedAt)}`;
-    if (!call.endedAt) return `Started ${start}`;
-    const sameDay = formatDate(call.startedAt) === formatDate(call.endedAt);
-    const end = sameDay ? formatTime(call.endedAt) : `${formatDate(call.endedAt)}, ${formatTime(call.endedAt)}`;
-    return `${start} - ${end}${call.durationSeconds ? ` · Lasted ${lasted(call.durationSeconds)}` : ''}`;
-  }
-  const at = call.scheduledStart ?? call.createdAt;
-  if (missed) return `Was due ${formatDate(at)} at ${formatTime(at)}, nobody joined`;
-  return `${call.repeats ? 'Next on' : 'Scheduled for'} ${formatDate(at)} at ${formatTime(at)}`;
+/** When a call was, and what became of one that never happened: "Today 10:58 AM · missed". */
+function whenText(call: Call, now: Date, stillOn: boolean, mark: { label: string } | null): string {
+  // A meeting whose room emptied before its end is still on: its planned time.
+  const shown = stillOn ? { ...call, startedAt: undefined, endedAt: undefined } : call;
+  return callWhen(shown, now, mark ? mark.label.toLowerCase() : undefined);
 }
 
-/** 42 min, 1 h 5 min, 40 s. */
-function lasted(seconds: number): string {
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+/** "Started by Pat", "Organized by you": who is behind a call. */
+function starterText(call: Call, mine: boolean): string {
+  if (!call.createdByName) return '';
+  return `${call.scheduledStart ? 'Organized by' : 'Started by'} ${mine ? 'you' : call.createdByName}`;
 }
 
 /** What a call's state is, in words, with a tint that only helps. */
@@ -392,8 +385,10 @@ function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string)
   const { mine } = useCallState(call);
   const others = (call.participants ?? []).map((p) => p.userName);
   const who = others.length === 0 ? '' : others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
-  const starter = call.createdByName ? `${call.scheduledStart ? 'Organized by' : 'Started by'} ${mine ? 'you' : call.createdByName}` : '';
-  const line = [starter, who && `with ${who}`].filter(Boolean).join(' · ');
+  const now = useNow();
+  // As on the board: who is in it, and for how long it has been going.
+  const minutes = call.startedAt ? Math.max(0, Math.floor((now.getTime() - new Date(call.startedAt).getTime()) / 60_000)) : null;
+  const line = [who || starterText(call, mine), minutes !== null && `${minutes} min`].filter(Boolean).join(' · ');
   return (
     // A row of the list like any other (its status says active), drawn as a banner.
     <li data-testid="call-row" data-live="true" className="flex items-center gap-3 rounded-lg bg-success-subtle p-3 text-success-subtle-foreground">
@@ -416,8 +411,9 @@ function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string)
 }
 
 function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boolean; onOpen: () => void; onJoin: (id: string) => void }) {
-  const { now, stillOn, missed, status, missedCall, mine } = useCallState(call);
-  const Icon = missedCall ? PhoneMissed : call.callType === 'video' ? Video : Phone;
+  const { now, stillOn, missed, status, mark, missedCall } = useCallState(call);
+  // The board keeps the call's own icon and says missed with the red tile.
+  const Icon = call.callType === 'video' ? Video : Phone;
   const canJoin = joinable(call, now);
   return (
     <li data-testid="call-row" className={cn('flex items-center border-b border-border', selected && 'bg-primary-subtle/60')}>
@@ -436,43 +432,31 @@ function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boo
         >
           <Icon />
         </span>
-        <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-small font-semibold text-foreground" data-testid="call-name">
-              {callName(call)}
-            </span>
+        <span className="min-w-0 flex-1">
+          <span className="block min-w-0 truncate text-small font-semibold text-foreground" data-testid="call-name">
+            {callName(call)}
           </span>
           <span className={cn('block text-caption tabular-nums', missedCall ? 'text-destructive' : 'text-muted-foreground')}>
-            {whenText(call, stillOn, missed)}
+            {whenText(call, now, stillOn, mark)}
           </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
-            {call.channelName && (
-              <span className="flex min-w-0 items-center gap-0.5">
-                <Hash className="size-3 shrink-0" aria-hidden="true" />
-                <span className="truncate">{call.channelName}</span>
-              </span>
-            )}
-            {call.createdByName && (
-              <span>
-                {call.scheduledStart ? 'Organized by' : 'Started by'} {mine ? 'you' : call.createdByName}
-              </span>
-            )}
-            {call.repeats && (
-              <span className="flex min-w-0 items-center gap-1" data-testid="call-repeats">
-                <Repeat className="size-3 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 break-anywhere">{call.repeats}</span>
-              </span>
-            )}
-          </span>
-          <span className="flex flex-wrap items-center gap-1.5 pt-1">
+          {call.repeats && (
+            <span className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground" data-testid="call-repeats">
+              <Repeat className="size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-anywhere">{call.repeats}</span>
+            </span>
+          )}
+          {/* Its state for a screen reader: the line above already says it to the eye. */}
+          <span className="sr-only">
             <StatusBadge call={call} />
-            {call.recorded && (
+          </span>
+          {call.recorded && (
+            <span className="flex flex-wrap items-center gap-1.5 pt-1">
               <Badge variant="destructive" title="Recorded. The call log has the recording.">
                 <CircleDot aria-hidden="true" />
                 Recording
               </Badge>
-            )}
-          </span>
+            </span>
+          )}
         </span>
         <span className="hidden shrink-0 self-center sm:block">
           <People call={call} max={3} />
@@ -491,8 +475,9 @@ function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boo
 
 /** One call, whole: when, who, Join or the notes, and its log with the recording and chat. */
 function CallDetail({ call, onJoin, inDialog }: { call: Call; onJoin: (id: string) => void; inDialog?: boolean }) {
-  const { now, stillOn, missed } = useCallState(call);
+  const { now, stillOn, mark, mine } = useCallState(call);
   const toast = useToast();
+  const starter = starterText(call, mine);
   const notes = readsNotes(useAuth().user);
   const people = call.participants ?? [];
   const canJoin = joinable(call, now);
@@ -500,19 +485,24 @@ function CallDetail({ call, onJoin, inDialog }: { call: Call; onJoin: (id: strin
     <article data-testid="call-detail" className={cn('mx-auto max-w-3xl space-y-5', inDialog ? 'pt-2' : 'p-6')}>
       <header className="space-y-2">
         <p className="text-caption font-medium tabular-nums text-muted-foreground">
-          {whenText(call, stillOn, missed)}
+          {whenText(call, now, stillOn, mark)}
           {people.length > 0 && ` · ${people.length} ${people.length === 1 ? 'person' : 'people'}`}
         </p>
         <h2 className="break-anywhere text-page font-semibold tracking-tight">{callName(call)}</h2>
-        <div className="flex flex-wrap items-center gap-2">
+        <span className="sr-only">
           <StatusBadge call={call} />
-          {call.channelName && (
-            <span className="flex items-center gap-0.5 text-caption text-muted-foreground">
-              <Hash className="size-3" aria-hidden="true" />
-              {call.channelName}
-            </span>
-          )}
-        </div>
+        </span>
+        {(call.channelName || starter) && (
+          <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+            {call.channelName && (
+              <span className="flex items-center gap-0.5">
+                <Hash className="size-3" aria-hidden="true" />
+                {call.channelName}
+              </span>
+            )}
+            {starter && <span data-testid="call-starter">{starter}</span>}
+          </p>
+        )}
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
