@@ -49,6 +49,19 @@ func (s *Service) notesOnByDefault(ctx context.Context, orgID uuid.UUID) bool {
 	return available && every
 }
 
+// keepReadableNotes leaves "Notes ready" only where the viewer may open those
+// minutes, by the rule the minutes themselves are given out by
+// (internal/notetaker): every meeting's with notes.read_all, else those of
+// their own meetings they were in. Anybody else would be shown a badge that
+// leads nowhere.
+func keepReadableNotes(items []Item, readAll, readOwn, ownCalendar bool) {
+	for i := range items {
+		if items[i].NotesReady && !readAll {
+			items[i].NotesReady = readOwn && ownCalendar && items[i].attended
+		}
+	}
+}
+
 var (
 	errNoMeeting  = apperrors.New(apperrors.CodeNotFound, "meeting not found")
 	errBadAnswer  = apperrors.New(apperrors.CodeBadRequest, "answer yes, maybe or no")
@@ -79,11 +92,20 @@ func (s *Service) Respond(ctx context.Context, orgID, callID, userID uuid.UUID, 
 		end       *time.Time
 		before    *string
 	)
+	// The person's row is locked while their answer changes, so two answers at
+	// once (a double press, two servers) each see the one before them, and
+	// only the first that changes anything tells the organizer.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return RsvpCounts{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	// Only a scheduled meeting, of this organization, that this person is on.
-	err := s.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT COALESCE(c.title, ''), c.status, c.created_by, c.scheduled_start, c.scheduled_end, p.rsvp
 		FROM calls c JOIN call_participants p ON p.call_id = c.id AND p.user_id = $3
 		WHERE c.id = $1 AND c.org_id = $2 AND c.scheduled_start IS NOT NULL AND c.standing_meeting_id IS NULL
+		FOR UPDATE OF p
 	`, callID, orgID, userID).Scan(&title, &status, &organizer, &start, &end, &before)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RsvpCounts{}, errNoMeeting
@@ -98,10 +120,13 @@ func (s *Service) Respond(ctx context.Context, orgID, callID, userID uuid.UUID, 
 	if answer != "" {
 		next = &answer
 	}
-	if _, err := s.db.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		UPDATE call_participants SET rsvp = $3, rsvp_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END
 		WHERE call_id = $1 AND user_id = $2
 	`, callID, userID, next); err != nil {
+		return RsvpCounts{}, fmt.Errorf("save answer: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return RsvpCounts{}, fmt.Errorf("save answer: %w", err)
 	}
 	counts, err := s.rsvpCounts(ctx, callID)

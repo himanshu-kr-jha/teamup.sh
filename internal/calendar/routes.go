@@ -123,6 +123,8 @@ func (h *Handler) Calendar(c *gin.Context) {
 		httpx.Error(c, err, "failed to load calendar")
 		return
 	}
+	user := auth.GetUserFromContext(c)
+	keepReadableNotes(items, user.Can(auth.PermNotesReadAll), user.Can(auth.PermNotesReadOwn), target == viewer)
 	if items == nil {
 		items = []Item{}
 	}

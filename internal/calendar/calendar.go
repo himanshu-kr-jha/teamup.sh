@@ -179,6 +179,9 @@ type Item struct {
 	// their time: an invitation by mail not accepted. Availability and
 	// conflicts leave it out.
 	notBusy bool
+	// attended says the calendar's owner was in the call, which decides whether
+	// they may read its minutes (keepReadableNotes).
+	attended bool
 	// present is who has a row on the call. It decides the log's rule for a
 	// standing meeting, and it is not for the wire: that list is attendance.
 	present []uuid.UUID
@@ -624,7 +627,7 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 	for _, r := range found {
 		base := Item{ID: r.callID.String(), Kind: "busy", Title: r.title, CallID: &r.callID,
 			StandingMeetingID: r.standingID, OrganizerID: &r.organizer, InviteeIDs: r.invitees, Status: r.status,
-			NotesOn: notesOn(r.notesOn), NotesReady: r.notesReady}
+			NotesOn: notesOn(r.notesOn), NotesReady: r.notesReady, attended: r.joined != nil}
 		if r.seriesID != nil && series[*r.seriesID] != nil {
 			st := series[*r.seriesID]
 			repeat := repeatOf(st.Series)

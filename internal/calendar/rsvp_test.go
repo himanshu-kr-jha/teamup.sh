@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/testsupport"
 )
 
@@ -27,7 +29,31 @@ type rsvpItem struct {
 
 func (e *env) rsvpItems(t *testing.T, as, who uuid.UUID, role string) []rsvpItem {
 	t.Helper()
-	w := call(t, e.as(t, as, role), http.MethodGet, "/api/calendar?userId="+who.String()+"&"+window(), nil)
+	return itemsFrom(t, e.as(t, as, role), who)
+}
+
+// asNotesReader is somebody given "Read minutes of their meetings" under Roles.
+func (e *env) asNotesReader(t *testing.T, user uuid.UUID) *gin.Engine {
+	t.Helper()
+	svc := NewService(e.pool)
+	svc.SetNotifier(e.notifier)
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	api := r.Group("/api")
+	api.Use(func(c *gin.Context) {
+		c.Set("org_id", e.org.ID.String())
+		c.Set("user_id", user.String())
+		c.Set("user_roles", []string{"member"})
+		c.Set("user_permissions", []string{auth.PermNotesReadOwn})
+		c.Next()
+	})
+	RegisterRoutes(api, svc)
+	return r
+}
+
+func itemsFrom(t *testing.T, r *gin.Engine, who uuid.UUID) []rsvpItem {
+	t.Helper()
+	w := call(t, r, http.MethodGet, "/api/calendar?userId="+who.String()+"&"+window(), nil)
 	want(t, w, http.StatusOK)
 	var body struct {
 		Items []rsvpItem `json:"items"`
@@ -213,11 +239,17 @@ func TestMeetingsSayWhetherNotesAreOnAndReady(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'ready', '{"summary":"ok"}')`, m.meeting.ID, e.org.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Olga was in both, so their minutes are hers to read.
+	if _, err := e.pool.Exec(ctx, `UPDATE call_participants SET joined_at = scheduled.s, left_at = scheduled.s + interval '10 minutes'
+		FROM (SELECT id, scheduled_start AS s FROM calls WHERE id = ANY($1::uuid[])) scheduled
+		WHERE call_id = scheduled.id AND user_id = $2`, []string{m.meeting.ID, plain.meeting.ID}, olga); err != nil {
+		t.Fatal(err)
+	}
 	// Minutes still being written are not ready.
 	if _, err := e.pool.Exec(ctx, `INSERT INTO meeting_notes (call_id, org_id, status) VALUES ($1, $2, 'writing')`, plain.meeting.ID, e.org.ID); err != nil {
 		t.Fatal(err)
 	}
-	items = e.rsvpItems(t, olga, olga, "member")
+	items = itemsFrom(t, e.asNotesReader(t, olga), olga)
 	if it, _ := findRsvp(items, "Release check"); !it.NotesReady {
 		t.Errorf("minutes written: %+v", it)
 	}
@@ -248,5 +280,78 @@ func TestTheOrganizationsDefaultDecidesNotesOn(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the meeting is on the calendar")
+	}
+}
+
+// "Notes ready" is only for somebody who may open those minutes: an
+// administrator of notes, or somebody who was in the call. Anybody else would
+// be shown a badge that leads nowhere.
+func TestNotesReadyOnlyForWhoMayReadTheMinutes(t *testing.T) {
+	e := newEnv(t)
+	olga := e.person(t, "Olga Organizer", "member")
+	asha := e.person(t, "Asha Asker", "member")
+	m := e.mustSchedule(t, olga, "member", "Release check", at(11, 0), at(12, 0), asha)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'ready', '{"summary":"ok"}')`, m.meeting.ID, e.org.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Asha never came, so the minutes are not hers to read.
+	if it, _ := findRsvp(itemsFrom(t, e.asNotesReader(t, asha), asha), "Release check"); it.NotesReady {
+		t.Errorf("somebody who was not in the call is not told of minutes they cannot open: %+v", it)
+	}
+	// An administrator of notes reads every meeting's, there or not.
+	if it, _ := findRsvp(e.rsvpItems(t, e.org.OwnerID, asha, "owner"), "Release check"); !it.NotesReady {
+		t.Errorf("the owner may read every meeting's minutes: %+v", it)
+	}
+	// Once she was in it, they are.
+	if _, err := e.pool.Exec(ctx, `UPDATE call_participants SET joined_at = $3, left_at = $4 WHERE call_id = $1 AND user_id = $2`, m.meeting.ID, asha, at(11, 0), at(11, 30)); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody not given meeting notes at all is never told of them.
+	if it, _ := findRsvp(e.rsvpItems(t, asha, asha, "member"), "Release check"); it.NotesReady {
+		t.Errorf("a member without meeting notes is not told of minutes: %+v", it)
+	}
+	found := false
+	after := itemsFrom(t, e.asNotesReader(t, asha), asha)
+	for _, it := range after {
+		if it.Title == "Release check" && it.NotesReady {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("somebody who was in the call sees the minutes are ready: %+v", after)
+	}
+}
+
+// Two answers at once, as a double press or two servers would send them, tell
+// the organizer once.
+func TestAnswersAtOnceTellTheOrganizerOnce(t *testing.T) {
+	e := newEnv(t)
+	olga := e.person(t, "Olga Organizer", "member")
+	asha := e.person(t, "Asha Asker", "member")
+	m := e.mustSchedule(t, olga, "member", "Release check", at(11, 0), at(12, 0), asha)
+
+	svc := NewService(e.pool)
+	svc.SetNotifier(e.notifier)
+	id := uuid.MustParse(m.meeting.ID)
+	const n = 8
+	done := make(chan error, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() {
+			<-start
+			_, err := svc.Respond(context.Background(), e.org.ID, id, asha, "no")
+			done <- err
+		}()
+	}
+	close(start)
+	for i := 0; i < n; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.rsvpNotes(t, olga); len(got) != 1 {
+		t.Errorf("one No, however many times it arrived at once, got %v", got)
 	}
 }
