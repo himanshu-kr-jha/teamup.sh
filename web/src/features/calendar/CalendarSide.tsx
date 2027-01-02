@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { addMonths, format, isSameDay, isSameMonth, startOfMonth } from 'date-fns';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { addDays, addMonths, format, isSameDay, isSameMonth, startOfMonth } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import './calendar.css';
@@ -75,21 +75,53 @@ export function LayerList({ hidden, onChange }: { hidden: Set<CalendarLayer>; on
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
+/** How far each arrow moves the focused day. */
+const STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+
 /**
  * The small month: the days on screen tinted, today filled. Its own arrows move
- * only it; picking a day moves the calendar there.
+ * only it; picking a day moves the calendar there. For a keyboard it is a grid
+ * of weeks with one stop in the tab order, the arrow keys moving between days.
  */
 export function MiniMonth({ anchor, shown, now, onPick }: { anchor: Date; shown: Date[]; now: Date; onPick: (day: Date) => void }) {
   const [month, setMonth] = useState(() => startOfMonth(anchor));
+  // The day that holds the tab stop, and is focused when the arrows move it.
+  const [cursor, setCursor] = useState(anchor);
+  const [moved, setMoved] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   // Moving the calendar to another month brings the small one with it.
-  useEffect(() => setMonth(startOfMonth(anchor)), [anchor]);
+  useEffect(() => {
+    setMonth(startOfMonth(anchor));
+    setCursor(anchor);
+  }, [anchor]);
   const days = useMemo(() => {
     const all = visibleDays(month, 'month');
     // Five rows when the month fits in five, as on the board.
     return all.length > 35 && !isSameMonth(all[35], month) ? all.slice(0, 35) : all;
   }, [month]);
+  const weeks = useMemo(() => Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7)), [days]);
   const onScreen = useMemo(() => new Set(shown.map(dayLabelKey)), [shown]);
   const title = format(month, 'MMMM yyyy');
+  // The stop is on the cursor when it is in this month, else on the month's first day.
+  const stop = isSameMonth(cursor, month) ? dayLabelKey(cursor) : dayLabelKey(month);
+
+  // After an arrow, the focus follows the cursor, onto the next page if need be.
+  useEffect(() => {
+    if (!moved) return;
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-day="${dayLabelKey(cursor)}"]`)?.focus();
+    setMoved(false);
+  }, [moved, cursor, month]);
+
+  const onKey = (event: KeyboardEvent<HTMLButtonElement>, day: Date) => {
+    const step = STEP[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = addDays(day, step);
+    if (!isSameMonth(next, month)) setMonth(startOfMonth(next));
+    setCursor(next);
+    setMoved(true);
+  };
+
   return (
     <div>
       <div className="mb-1.5 flex items-center">
@@ -101,7 +133,7 @@ export function MiniMonth({ anchor, shown, now, onPick }: { anchor: Date; shown:
           <ChevronRight aria-hidden="true" />
         </IconButton>
       </div>
-      <div role="grid" aria-label={title} className="grid grid-cols-7 gap-y-1 text-center text-caption tabular-nums">
+      <div ref={gridRef} role="grid" aria-label={title} className="grid grid-cols-7 gap-y-1 text-center text-caption tabular-nums">
         <div role="row" className="contents">
           {WEEKDAYS.map((w, i) => (
             <span key={i} role="columnheader" className="pb-0.5 text-caption font-semibold text-muted-foreground">
@@ -109,36 +141,44 @@ export function MiniMonth({ anchor, shown, now, onPick }: { anchor: Date; shown:
             </span>
           ))}
         </div>
-        <div role="row" className="contents">
-          {days.map((day) => {
-            const key = dayLabelKey(day);
-            const today = isSameDay(day, now);
-            const inRange = onScreen.has(key);
-            const other = !isSameMonth(day, month);
-            return (
-              <span key={key} role="gridcell" aria-selected={inRange} className="flex justify-center">
-                <Button
-                  variant="ghost"
-                  aria-label={format(day, 'EEEE, MMMM d')}
-                  aria-current={today ? 'date' : undefined}
-                  onClick={() => onPick(day)}
-                  className={cn(
-                    'h-6 w-8 rounded-full px-0 text-caption font-normal tabular-nums shadow-none active:translate-y-0 coarse:after:content-none',
-                    today
-                      ? 'bg-primary font-bold text-primary-foreground'
-                      : inRange
-                        ? cn('bg-primary-subtle hover:bg-primary/15', other ? 'text-muted-foreground' : 'text-primary-subtle-foreground')
-                        : other
-                          ? 'text-muted-foreground/70 hover:bg-accent'
-                          : 'text-foreground hover:bg-accent'
-                  )}
-                >
-                  {format(day, 'd')}
-                </Button>
-              </span>
-            );
-          })}
-        </div>
+        {weeks.map((week) => (
+          <div key={dayLabelKey(week[0])} role="row" className="contents">
+            {week.map((day) => {
+              const key = dayLabelKey(day);
+              const today = isSameDay(day, now);
+              const inRange = onScreen.has(key);
+              const other = !isSameMonth(day, month);
+              return (
+                <span key={key} role="gridcell" aria-selected={inRange} className="flex justify-center">
+                  <Button
+                    variant="ghost"
+                    data-day={key}
+                    tabIndex={key === stop ? 0 : -1}
+                    aria-label={format(day, 'EEEE, MMMM d')}
+                    aria-current={today ? 'date' : undefined}
+                    onClick={() => {
+                      setCursor(day);
+                      onPick(day);
+                    }}
+                    onKeyDown={(event) => onKey(event, day)}
+                    className={cn(
+                      'h-6 w-8 rounded-full px-0 text-caption font-normal tabular-nums shadow-none active:translate-y-0 coarse:after:content-none',
+                      today
+                        ? 'bg-primary font-bold text-primary-foreground'
+                        : inRange
+                          ? cn('bg-primary-subtle hover:bg-primary/15', other ? 'text-muted-foreground' : 'text-primary-subtle-foreground')
+                          : other
+                            ? 'text-muted-foreground/70 hover:bg-accent'
+                            : 'text-foreground hover:bg-accent'
+                    )}
+                  >
+                    {format(day, 'd')}
+                  </Button>
+                </span>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
