@@ -108,14 +108,6 @@
       "count": 4
     }
   },
-  "src/features/calls/MeetingNotesPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 8
-    }
-  },
   "src/features/calls/NoiseControls.tsx": {
     "teamup/no-raw-button": {
       "count": 1
