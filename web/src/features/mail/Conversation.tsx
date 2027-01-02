@@ -237,8 +237,8 @@ export interface ListPosition {
 
 export function ActionBar({ folder, actions, back, position }: { folder: FolderKey; actions: ConversationActions; back?: ReactNode; position?: ListPosition }) {
   // Beside the list on a laptop the pane is narrow: the words show where they fit, and stay the buttons' names.
-  const word = 'sr-only xl:not-sr-only';
-  const btn = 'shrink-0 px-2 text-muted-foreground hover:text-foreground xl:px-3';
+  const word = 'sr-only min-[1360px]:not-sr-only';
+  const btn = 'shrink-0 px-2 text-muted-foreground hover:text-foreground min-[1360px]:px-3';
   return (
     <div role="toolbar" aria-label="Conversation actions" className="flex shrink-0 items-center gap-0.5 border-b border-border px-2 py-1.5 lg:px-4">
       {back}

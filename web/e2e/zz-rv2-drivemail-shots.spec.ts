@@ -31,8 +31,8 @@ const shot = async (page: Page, name: string) => {
 
 async function upload(api: Api, parentId: string, name: string, bytes: Buffer, contentType: string) {
   const up = await api.post('/drive/uploads', { parentId, filename: name, size: bytes.length, contentType });
-  await fetch(up.url, { method: 'PUT', body: bytes, headers: { 'Content-Type': contentType } }).catch(() => undefined);
-  return api.post(`/drive/uploads/${up.uploadId}/complete`).catch(() => undefined);
+  await api.ctx.put(up.uploadUrl, { data: bytes, headers: up.headers });
+  return api.post(`/drive/uploads/${up.uploadId}/complete`);
 }
 
 test.describe('rv2 drive, mail and settings shots', () => {
@@ -70,8 +70,9 @@ test.describe('rv2 drive, mail and settings shots', () => {
     // Drive: a folder and a few files.
     const myFiles = (await asha.get('/drive/spaces')).myFiles as string;
     const view = await asha.get(`/drive/folders/${myFiles}`);
-    if (!(view.items ?? view.children ?? []).length) {
-      await asha.post('/drive/folders', { parentId: myFiles, name: 'Screenshots' }).catch(() => undefined);
+    const have = JSON.stringify(view);
+    if (!have.includes('Call checks.xlsx')) {
+      if (!have.includes('Screenshots')) await asha.post('/drive/folders', { parentId: myFiles, name: 'Screenshots' });
       await upload(asha, myFiles, 'Release notes 2.14.pdf', Buffer.from('%PDF-1.4 notes'), 'application/pdf');
       await upload(asha, myFiles, 'Call checks.xlsx', Buffer.from('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       await upload(asha, myFiles, 'deploy-2026-12-30.log', Buffer.from('log line'), 'text/plain');
@@ -123,6 +124,8 @@ test.describe('rv2 drive, mail and settings shots', () => {
         await page.getByRole('button', { name: /^New/ }).first().click();
         await shot(page, `drive-new-${tag}`);
         await page.keyboard.press('Escape');
+        await page.goto('/drive/conversations');
+        await shot(page, `drive-conversations-${tag}`);
         await page.goto('/settings');
         await shot(page, `settings-${tag}`);
       });

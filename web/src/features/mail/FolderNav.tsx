@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Fragment, useId, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Archive, Check, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Settings, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
@@ -437,6 +438,12 @@ export function PhoneFolderPicker({ box, boxes, folder, q }: { box: string; boxe
   const title = folderLabel(folder, current?.otherFolders?.map((f) => ({ id: f.id, name: f.name })));
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      {/* The list behind the open picker is dimmed (PhoneMailFolders board). */}
+      {open &&
+        createPortal(
+          <div data-testid="phone-folders-dim" aria-hidden="true" className="fixed inset-0 z-40 bg-black/30 animate-in fade-in-0 lg:hidden" />,
+          document.body
+        )}
       <PopoverTrigger asChild>
         <Button
           variant="ghost"

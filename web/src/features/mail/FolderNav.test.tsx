@@ -113,6 +113,8 @@ describe('the phone folder picker', () => {
     await click(button);
     const panel = document.querySelector('nav[aria-label="Mail folders"]')!;
     expect(panel).not.toBeNull();
+    // The list behind it is dimmed while it is open.
+    expect(document.querySelector('[data-testid="phone-folders-dim"]')).not.toBeNull();
     expect(byText('a', 'My mail', panel)?.textContent).toContain('12');
     expect(byText('a', 'Orders', panel)?.textContent).toContain('4');
     expect(links(panel)).toContain('Sent');
