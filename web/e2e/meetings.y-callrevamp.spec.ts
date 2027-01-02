@@ -61,6 +61,8 @@ test.describe('the call, round one', () => {
           const box = (await bar(page).boundingBox())!;
           expect(box.height, 'the controls are one row').toBeLessThan(64);
           await expect(buttons).toHaveCount(5);
+          // You, small in the corner over the others (PhoneCall).
+          await expect(page.getByTestId('self-view').getByTestId('participant-tile')).toBeVisible();
           await page.getByRole('button', { name: 'More call controls' }).click();
           const sheet = page.getByRole('dialog', { name: 'More' });
           await expect(sheet.getByRole('button', { name: 'Background effects' })).toBeVisible();
@@ -68,6 +70,7 @@ test.describe('the call, round one', () => {
           // Dark as the call, not the app's theme.
           expect(await sheet.evaluate((el) => el.classList.contains('call-surface'))).toBe(true);
           await expect(sheet.getByRole('button', { name: 'Choose a camera' })).toBeVisible();
+          await expect(sheet.getByRole('button', { name: 'Change layout' })).toBeVisible();
           await page.waitForTimeout(400); // the sheet slides up
           await page.screenshot({ path: `${SHOTS}/call-more-${width}-${theme}.png` });
           await page.keyboard.press('Escape');

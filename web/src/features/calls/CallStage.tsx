@@ -134,6 +134,7 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   // for one way only.
   const layout = useCallLayout();
   const mode = compact ? 'auto' : layout.mode;
+  const phone = useMediaQuery('(max-width: 639px)');
   const lastSpeaker = useLastSpeaker();
 
   const shareOnStageKey = stageShare(shares.map(trackKey), chosenShare);
@@ -174,15 +175,26 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   }
 
   if (!stage) {
+    // A phone shows you small in the corner, over the others (PhoneCall), once
+    // somebody else is here.
+    const self = phone && !compact && tiled.length > 1 ? tiled.find((t) => t.participant.isLocal) ?? null : null;
+    const gridTracks = self ? tiled.filter((t) => t !== self) : tiled;
     return (
-      <TileGrid
-        // Tiled: a shared screen is one of the tiles.
-        cameras={mode === 'tiled' ? [...shares, ...tiled] : tiled}
-        callId={callId}
-        compact={compact}
-        maxTiles={layout.maxTiles}
-        onPin={(identity) => setPinnedIdentity(identity)}
-      />
+      <div className="relative h-full">
+        <TileGrid
+          // Tiled: a shared screen is one of the tiles.
+          cameras={mode === 'tiled' ? [...shares, ...gridTracks] : gridTracks}
+          callId={callId}
+          compact={compact}
+          maxTiles={layout.maxTiles}
+          onPin={(identity) => setPinnedIdentity(identity)}
+        />
+        {self && (
+          <div className="absolute bottom-3 right-[22px] z-10 h-32 w-24 overflow-hidden rounded-[14px] border-2 border-background" data-testid="self-view">
+            <ParticipantPanel track={self} callId={callId} compact pinned={false} />
+          </div>
+        )}
+      </div>
     );
   }
 
