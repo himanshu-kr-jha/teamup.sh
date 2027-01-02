@@ -1,6 +1,6 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, EllipsisVertical, Lock } from 'lucide-react';
+import { Calendar, Check, EllipsisVertical, Lock } from 'lucide-react';
 import { previewText } from '@/shared/richText/format';
 import { Button } from '@teamup/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
@@ -18,6 +18,7 @@ import { MINE_WORDS, ownKinds, type Mine } from './boardFilters';
 import { PRIORITY_WORDS, STATUSES, type BoardDisplay, type CardField, type Priority } from './boardState';
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
+import { gestureOf, HOLD_MS, swipeDone, type Gesture } from './phoneGestures';
 import { PriorityIcon } from './PriorityIcon';
 
 export { PriorityIcon };
@@ -96,13 +97,18 @@ export function TaskActions({
   task,
   onUpdate,
   className,
+  open,
+  onOpenChange,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
   className?: string;
+  /** Opened from outside too: a press and hold on a phone's row. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -316,8 +322,10 @@ const PRIORITY_TEXT: Record<Priority, string> = {
 
 /**
  * A task on a phone, as a row of the list rather than a card: the title,
- * then its priority in words, key and due date on one line, the assignee's
- * picture on the right and the menu a thumb can reach.
+ * then its priority in words, key and due date on one line, and the
+ * assignee's picture on the right. Swiping it right marks it done; pressing
+ * and holding opens its menu, where its status changes. The menu's button is
+ * there for a keyboard and a screen reader, out of sight until it has focus.
  */
 export function PhoneTaskRow({
   task,
@@ -338,46 +346,125 @@ export function PhoneTaskRow({
   const due = has('due') ? dueLabel(task) : null;
   const assignee = presence?.personOf(task.assigneeId);
   const news = useHasNews(task.id);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dx, setDx] = useState(0);
+  const finger = useRef<{ x: number; y: number; t: number; gesture: Gesture; timer: number } | null>(null);
+  const swallowClick = useRef(false);
+  const canSwipe = task.status !== 'done' && task.can?.edit !== false;
+  const stop = () => {
+    if (finger.current) window.clearTimeout(finger.current.timer);
+    finger.current = null;
+  };
+
   return (
     <div
-      data-testid="task-card"
-      data-task-id={task.id}
-      className={cn('group flex min-h-[3.75rem] items-center gap-3 border-b border-border bg-background px-1 py-2.5', own.length > 0 && OWN_CARD, news && 'bg-warning-subtle/40')}
+      className="relative overflow-hidden touch-pan-y select-none [-webkit-touch-callout:none]"
+      data-testid="phone-row"
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' || e.button !== 0) return;
+        const timer = window.setTimeout(() => {
+          const f = finger.current;
+          if (!f || f.gesture !== 'pending') return;
+          f.gesture = 'hold';
+          swallowClick.current = true;
+          setMenuOpen(true);
+        }, HOLD_MS);
+        finger.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, gesture: 'pending', timer };
+      }}
+      onPointerMove={(e) => {
+        const f = finger.current;
+        if (!f) return;
+        const moved = e.clientX - f.x;
+        if (f.gesture === 'pending') {
+          const g = gestureOf({ dx: moved, dy: e.clientY - f.y, ms: e.timeStamp - f.t });
+          if (g === 'pending') return;
+          window.clearTimeout(f.timer);
+          f.gesture = g === 'swipe' && !canSwipe ? 'scroll' : g;
+          if (f.gesture === 'swipe') e.currentTarget.setPointerCapture?.(e.pointerId);
+        }
+        if (f.gesture === 'swipe') setDx(Math.max(0, moved));
+      }}
+      onPointerUp={(e) => {
+        const f = finger.current;
+        if (f?.gesture === 'swipe') {
+          swallowClick.current = true;
+          if (swipeDone(e.clientX - f.x, e.currentTarget.offsetWidth)) onUpdate({ id: task.id, data: { status: 'done' } });
+        }
+        setDx(0);
+        stop();
+      }}
+      onPointerCancel={() => {
+        setDx(0);
+        stop();
+      }}
+      onClickCapture={(e) => {
+        if (!swallowClick.current) return;
+        swallowClick.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      // A long press on a link would open the phone's own link menu over ours.
+      onContextMenu={(e) => (e.nativeEvent as PointerEvent).pointerType !== 'mouse' && e.preventDefault()}
     >
-      <div className="min-w-0 flex-1">
-        <TaskNewsMark taskId={task.id} className="mb-1 flex w-fit" />
-        <Link
-          to={`/tasks/${task.id}`}
-          tabIndex={-1}
-          onKeyDown={(e) => e.stopPropagation()}
-          className="line-clamp-2 break-anywhere text-body font-medium leading-snug"
-        >
-          {task.title}
-        </Link>
-        <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground" data-testid="task-meta">
-          {has('priority') && (
-            <span className={cn('font-semibold', PRIORITY_TEXT[task.priority])} data-testid="task-priority">
-              {PRIORITY_WORDS[task.priority]}
-            </span>
-          )}
-          {task.key && <span className="tabular-nums">{task.key}</span>}
-          {due && (
-            <span className={cn('whitespace-nowrap tabular-nums', due.overdue && DANGER_TEXT)} data-testid="task-due">
-              {due.text}
-            </span>
-          )}
-          {how.length > 0 && <span data-testid="task-mine">{how.map((m) => MINE_WORDS[m]).join(', ')}</span>}
-        </p>
-        {task.status === 'blocked' && <BlockedLine task={task} className="mt-0.5 line-clamp-1" />}
-      </div>
-      {has('assignee') && task.assigneeName && (
-        <span className="relative inline-flex shrink-0" title={task.assigneeName} data-testid="task-assignee">
-          <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
-          <span className="sr-only">Assigned to {task.assigneeName}</span>
-          {assignee && <PresenceDot status={assignee.status} note={assignee.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-background" />}
-        </span>
+      {dx > 0 && (
+        <div className="absolute inset-0 flex items-center gap-2 bg-success pl-4 text-sm font-semibold text-success-foreground" aria-hidden="true">
+          <Check className="size-5" />
+          Done
+        </div>
       )}
-      <TaskActions task={task} onUpdate={onUpdate} className="size-9" />
+      <div
+        data-testid="task-card"
+        data-task-id={task.id}
+        style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        className={cn(
+          'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background py-3 transition-transform',
+          dx && 'transition-none',
+          own.length > 0 && OWN_CARD,
+          news && 'bg-warning-subtle/40'
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <TaskNewsMark taskId={task.id} className="mb-1 flex w-fit" />
+          <Link
+            to={`/tasks/${task.id}`}
+            tabIndex={-1}
+            draggable={false}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="line-clamp-2 break-anywhere text-body font-medium leading-snug"
+          >
+            {task.title}
+          </Link>
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground" data-testid="task-meta">
+            {has('priority') && (
+              <span className={cn('font-semibold', PRIORITY_TEXT[task.priority])} data-testid="task-priority">
+                {PRIORITY_WORDS[task.priority]}
+              </span>
+            )}
+            {task.key && <span className="tabular-nums">{task.key}</span>}
+            {due && (
+              <span className={cn('whitespace-nowrap tabular-nums', due.overdue && DANGER_TEXT)} data-testid="task-due">
+                {due.text}
+              </span>
+            )}
+            {how.length > 0 && <span data-testid="task-mine">{how.map((m) => MINE_WORDS[m]).join(', ')}</span>}
+          </p>
+          {task.status === 'blocked' && <BlockedLine task={task} className="mt-0.5 line-clamp-1" />}
+        </div>
+        {has('assignee') && task.assigneeName && (
+          <span className="relative inline-flex shrink-0" title={task.assigneeName} data-testid="task-assignee">
+            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
+            <span className="sr-only">Assigned to {task.assigneeName}</span>
+            {assignee && <PresenceDot status={assignee.status} note={assignee.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-background" />}
+          </span>
+        )}
+        <TaskActions
+          task={task}
+          onUpdate={onUpdate}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          className="pointer-events-none absolute right-0 top-1/2 size-9 -translate-y-1/2 bg-background opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:opacity-0"
+        />
+      </div>
     </div>
   );
 }

@@ -338,7 +338,7 @@ test.describe('on a phone', () => {
       [testId, selector] as const
     );
 
-  test('the chosen view and the chosen status are always wholly in view', async ({ as }) => {
+  test('the chosen view is always wholly in view, and every status is one list', async ({ as }) => {
     const { page } = await as('mia', { phone: 'iphone' });
     // The last view, on first paint.
     await page.goto('/tasks?view=all');
@@ -352,13 +352,11 @@ test.describe('on a phone', () => {
     await view(page, /^Everything/).click();
     await expect(view(page, /^Everything/)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
-    // The status pills: the one picked is never cut at the edge.
-    await page.getByRole('button', { name: /^Blocked/ }).click();
-    await expect(page.getByRole('button', { name: /^Blocked/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
-    await page.getByRole('button', { name: /^Done/ }).click();
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
-    await page.getByRole('button', { name: /^To do/ }).click();
-    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
+    // Every status is one list, in sections, what is moving first.
+    const sections = page.getByTestId('phone-section');
+    await expect(sections.first()).toBeVisible();
+    const names = await sections.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    const order = ['In progress', 'In review', 'To do', 'Blocked', 'Done'];
+    expect(names).toEqual(order.filter((n) => names.includes(n)));
   });
 });

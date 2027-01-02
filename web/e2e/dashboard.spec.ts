@@ -449,11 +449,10 @@ test.describe('7. board', () => {
     await expect(columns).toHaveCount(5);
   });
 
-  test('the phone board has a Blocked pill', async ({ as }) => {
+  test('the phone list has a Blocked section', async ({ as }) => {
     const { page } = await as('alice', { width: 375, height: 812 });
     await openTasks(page, '?tab=board');
-    await page.getByRole('button', { name: /^Blocked/ }).click();
-    await expect(page.getByRole('link', { name: TASKS.aliceBlocked })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Blocked' }).getByRole('link', { name: TASKS.aliceBlocked })).toBeVisible();
   });
 });
 

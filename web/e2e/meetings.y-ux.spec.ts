@@ -17,6 +17,9 @@ async function statusOf(id: string) {
 const card = (page: Page, title: string) =>
   page.locator('[aria-roledescription="draggable"]').filter({ hasText: title, visible: true }).first();
 
+/** A phone's row for a title: a phone swipes and holds rows rather than dragging them. */
+const phoneRow = (page: Page, title: string) => page.getByTestId('phone-row').filter({ hasText: title, visible: true }).first();
+
 test.describe('dragging a task to another column changes its status', () => {
   const stamp = Date.now();
   const made: string[] = [];
@@ -80,38 +83,30 @@ test.describe('dragging a task to another column changes its status', () => {
     expect(await statusOf(id)).toBe('in_progress');
   });
 
-  test('on a phone, held down and dropped on a column chip', async ({ as }) => {
-    const title = `Dragged on a phone ${stamp}`;
+  test('on a phone, held down it opens the menu, which moves it; swiped right it is done', async ({ as }) => {
+    const title = `Held on a phone ${stamp}`;
     const id = await make(title);
+    const swiped = `Swiped on a phone ${stamp}`;
+    const swipedId = await make(swiped);
     const { page } = await as('alice', { phone: 'android' });
     await openTasks(page, '?tab=board');
+    await expect(page.getByTestId('phone-hint')).toHaveText('Swipe right to mark done · press and hold to change status');
 
-    const from = await card(page, title).boundingBox();
-    if (!from) throw new Error('card not drawn');
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-    const x0 = from.x + 30;
-    const y0 = from.y + 20;
 
-    // A finger that moves at once is scrolling, not dragging.
-    await touch('touchStart', x0, y0);
-    await page.waitForTimeout(350);
-    await touch('touchMove', x0 + 3, y0 + 3);
-    // Picked up once the finger has rested long enough, which on a busy machine
-    // is not the moment the pause above ends.
-    await expect(page.locator('[id^="DndLiveRegion"]')).toContainText(`Picked up ${title}`, { timeout: 10_000 });
-    // Held, the chips wrap so every column is in reach at once.
-    const blocked = page.getByRole('button', { name: /^Blocked/ }).filter({ visible: true });
-    await expect(blocked).toBeInViewport({ ratio: 1, timeout: 10_000 });
-    await expect(page.getByRole('button', { name: /^Done/ }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
-    const chip = await blocked.boundingBox();
-    if (!chip) throw new Error('no Blocked chip');
-    for (let i = 1; i <= 10; i++) {
-      await touch('touchMove', x0 + ((chip.x + chip.width / 2 - x0) * i) / 10, y0 + ((chip.y + chip.height / 2 - y0) * i) / 10);
-    }
-    await expect(blocked).toHaveAttribute('data-drop-over', '');
+    // Held still: its menu, and the page it links to does not open.
+    await phoneRow(page, title).scrollIntoViewIfNeeded();
+    const from = await phoneRow(page, title).boundingBox();
+    if (!from) throw new Error('row not drawn');
+    await touch('touchStart', from.x + 40, from.y + 20);
+    await page.waitForTimeout(800);
     await touch('touchEnd');
+    const blocked = page.getByRole('menuitem', { name: 'Mark Blocked' });
+    await expect(blocked).toBeVisible();
+    await expect(page).toHaveURL(/\/tasks(\?|$)/);
+    await blocked.click();
     // Blocked asks what it is blocked on before it moves.
     const dialog = page.getByRole('dialog', { name: 'Mark blocked' });
     await expect(dialog).toBeVisible();
@@ -121,6 +116,20 @@ test.describe('dragging a task to another column changes its status', () => {
     expect((await saved).ok()).toBe(true);
     await expect(page.getByText('Moved to Blocked.', { exact: true })).toBeVisible();
     expect(await statusOf(id)).toBe('blocked');
+
+    // Swiped right, past a third of the row: done.
+    await phoneRow(page, swiped).scrollIntoViewIfNeeded();
+    const row = await phoneRow(page, swiped).boundingBox();
+    if (!row) throw new Error('row not drawn');
+    const y = row.y + 20;
+    await touch('touchStart', row.x + 20, y);
+    for (let i = 1; i <= 10; i++) await touch('touchMove', row.x + 20 + i * 24, y + 1);
+    const done = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tasks/${swipedId}`));
+    await touch('touchEnd');
+    expect((await done).ok()).toBe(true);
+    await expect(page.getByText('Moved to Done.', { exact: true })).toBeVisible();
+    expect(await statusOf(swipedId)).toBe('done');
+    await expect(page).toHaveURL(/\/tasks(\?|$)/);
   });
 });
 

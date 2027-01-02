@@ -482,39 +482,39 @@ test.describe('my tasks first on a phone', () => {
     // Everything has no filters of its own, so no chips.
     await expect(page.getByTestId('filter-chip')).toHaveCount(0);
 
-    await expect(page.getByRole('button', { name: /^To do/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(cardIn(page, T.mine)).toBeVisible();
-    const board = page.locator('body');
+    const board = column(page, 'To do');
     await expect(async () => {
       expectYoursFirst(await entriesIn(board), { yours: [T.mine, T.followed], others: [T.madeForAlice, T.alices, T.sams] });
     }).toPass({ timeout: 15_000 });
     await expectStripedAndTinted(cardIn(page, T.mine), `${T.mine} on a phone`);
     await expectStripedAndTinted(cardIn(page, T.followed), `${T.followed} on a phone`);
     await expect(cardIn(page, T.mine).getByTestId('task-mine')).toHaveText(['Assigned to you']);
-    await expect(page.getByRole('separator').filter({ hasText: 'Everyone else' }).filter({ visible: true })).toHaveCount(1);
+    await expect(board.getByRole('separator').filter({ hasText: 'Everyone else' }).filter({ visible: true })).toHaveCount(1);
 
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(sideways, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
     await page.screenshot({ path: 'test-results/mine-first-phone.png' });
 
-    // Another column, ordered the same way.
-    await page.getByRole('button', { name: /^In progress/ }).click();
-    await expect(cardIn(page, T.miaInProgress)).toBeVisible();
+    // Another section, ordered the same way.
+    const going = column(page, 'In progress');
+    await expect(cardIn(going, T.miaInProgress)).toBeVisible();
     await expect(async () => {
-      const entries = await entriesIn(board);
+      const entries = await entriesIn(going);
       expectYoursFirst(entries, { yours: [T.miaInProgress], others: [] });
       expect(entries.some((e) => e.kind === 'card' && e.chips.length === 0), 'somebody else is in progress too').toBe(true);
     }).toPass({ timeout: 15_000 });
 
-    // Each pill counts its whole column, not only yours.
+    // Each section counts its whole status, not only yours.
     for (const name of ['To do', 'In progress', 'In review', 'Blocked', 'Done']) {
-      const pill = page.getByRole('button', { name: new RegExp(`^${name}`) });
-      await pill.click();
-      await expect(pill).toHaveAttribute('aria-pressed', 'true');
+      const section = column(page, name);
+      if ((await section.count()) === 0) continue;
       await expect(async () => {
-        const shown = (await entriesIn(board)).filter((e) => e.kind === 'card').length;
-        const count = Number(((await pill.innerText()).match(/(\d+)\s*$/) ?? [])[1]);
-        expect(count, `${name}: the pill counts every card in the column`).toBe(shown);
+        const shown = (await entriesIn(section)).filter((e) => e.kind === 'card').length;
+        const count = Number(((await section.getByRole('heading').innerText()).match(/(\d+)\s*$/) ?? [])[1]);
+        const more = await section.getByTestId('show-more').count();
+        if (more === 0) expect(count, `${name}: the section counts every task in it`).toBe(shown);
+        else expect(count).toBeGreaterThan(shown);
       }).toPass({ timeout: 15_000 });
     }
   });

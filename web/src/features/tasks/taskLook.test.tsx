@@ -120,6 +120,22 @@ describe('the board', () => {
     expect(out).toContain('lucide-ban');
     expect(out).not.toMatch(RAW_COLOUR);
   });
+
+  it('gives every column header the height of the tallest, so a header whose news count wraps does not stand taller', () => {
+    const groups: BoardGroup<BoardTask>[] = ['todo', 'in_progress'].map((id) => ({
+      id,
+      title: id,
+      status: id,
+      dropStatus: id,
+      total: 1,
+      updated: id === 'in_progress' ? 3 : 0,
+      items: [{ task: task({ id, status: id as BoardTask['status'] }), after: false }],
+    }));
+    const out = html(<BoardColumns groups={groups} dragging={false} separator={null} renderItem={(t) => <p>{t.title}</p>} />);
+    // The headers share one grid row: each column is a subgrid of the board's two rows.
+    expect(out).toContain('grid-rows-[auto_minmax(0,1fr)]');
+    expect(out.match(/grid-rows-subgrid/g)).toHaveLength(2);
+  });
 });
 
 

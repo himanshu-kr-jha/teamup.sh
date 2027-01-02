@@ -59,6 +59,7 @@ export function FilterMenu({
   onOpenChange,
   count,
   compact = false,
+  round = false,
 }: {
   filter: BoardFilter;
   fields: FilterField[];
@@ -69,6 +70,8 @@ export function FilterMenu({
   count: number;
   /** An icon button, on a phone. */
   compact?: boolean;
+  /** The phone header's round grey button, as the phone board draws it. */
+  round?: boolean;
 }) {
   const [fieldKey, setFieldKey] = useState<keyof BoardFilter | null>(null);
   const [query, setQuery] = useState('');
@@ -118,9 +121,9 @@ export function FilterMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant={round ? 'secondary' : 'outline'}
           size={compact ? 'icon' : 'sm'}
-          className={cn('shrink-0', compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
+          className={cn('shrink-0', round ? 'relative size-11 rounded-full [&_svg]:!size-5' : compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
           aria-label={count > 0 ? `Filter, ${count} on` : 'Filter'}
           {...shortcutHint('board.filter', 'Filter')}
           data-testid="board-filter"
@@ -140,7 +143,7 @@ export function FilterMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align={round ? 'end' : 'start'}
         className="w-72 max-w-[calc(100vw-1.5rem)] p-0"
         collisionPadding={12}
         aria-label={field ? `Filter by ${field.label.toLowerCase()}` : 'Filter by'}

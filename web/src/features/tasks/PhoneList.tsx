@@ -1,0 +1,90 @@
+import { Fragment, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { BarChart3, Search } from 'lucide-react';
+import { Button } from '@teamup/ui/button';
+import { GroupMark, type BoardGroup } from './BoardColumns';
+
+/**
+ * A phone's header: the page's title large, and round buttons for search,
+ * the filters and the reports; the views as pills under it.
+ */
+export function PhoneHeader({
+  searching,
+  onSearch,
+  filter,
+  views,
+}: {
+  /** The search box is open under the header, so its button steps aside. */
+  searching: boolean;
+  onSearch: () => void;
+  filter: ReactNode;
+  views: ReactNode;
+}) {
+  return (
+    <div className="shrink-0">
+      <div className="flex items-center gap-2 px-4 pb-2 pt-3">
+        <h1 className="text-page font-bold">Tasks</h1>
+        <div className="ml-auto flex items-center gap-2">
+          {!searching && (
+            <Button variant="secondary" size="icon" className="size-11 rounded-full [&_svg]:!size-5" aria-label="Search tasks" onClick={onSearch}>
+              <Search aria-hidden="true" />
+            </Button>
+          )}
+          {filter}
+          <Button asChild variant="secondary" size="icon" className="size-11 rounded-full [&_svg]:!size-5">
+            <Link to="/tasks/reports" aria-label="Reports" title="Reports">
+              <BarChart3 aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+      </div>
+      <div className="px-4 pb-1">{views}</div>
+    </div>
+  );
+}
+
+/**
+ * A phone's tasks: one list of every status, each a section with its shape,
+ * name and count, what is moving first. A row swipes right to Done and opens
+ * its menu when held; the line at the end says so.
+ */
+export function PhoneList<T extends { id: string }>({
+  groups,
+  renderItem,
+  separator,
+  footer,
+}: {
+  groups: BoardGroup<T>[];
+  renderItem: (task: T, group: string) => ReactNode;
+  separator: ReactNode;
+  footer?: (group: BoardGroup<T>) => ReactNode;
+}) {
+  const shown = groups.filter((g) => g.total > 0 || g.items.length > 0);
+  return (
+    <div className="pb-20" data-testid="phone-list">
+      {shown.map((group) => (
+        <section key={group.id} aria-label={group.title} data-testid="phone-section" className="mb-1">
+          <h2 className="flex items-center gap-2 pb-1 pt-3 text-small font-semibold text-muted-foreground">
+            <GroupMark group={group} />
+            <span className="min-w-0 truncate text-foreground/80">{group.title}</span>
+            <span className="tabular-nums">{group.total}</span>
+          </h2>
+          <div role="list" data-board-group={group.id}>
+            {group.items.map(({ task, after }) => (
+              <Fragment key={task.id}>
+                {after && <div className="py-1.5">{separator}</div>}
+                <div role="listitem">{renderItem(task, group.id)}</div>
+              </Fragment>
+            ))}
+          </div>
+          {footer?.(group)}
+        </section>
+      ))}
+      {shown.length > 0 && (
+        <p className="px-4 py-4 text-center text-small text-muted-foreground" data-testid="phone-hint">
+          Swipe right to mark done · press and hold to change status
+        </p>
+      )}
+    </div>
+  );
+}
