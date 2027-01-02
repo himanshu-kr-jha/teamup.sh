@@ -136,6 +136,7 @@ function ThreadRow({ thread: t, onOpen }: { thread: ThreadSummary; onOpen: (root
               <span
                 key={p.id}
                 data-participant={p.id}
+                title={p.name}
                 className={
                   i > 0 ? '-ml-1.5 rounded-full ring-2 ring-background' : 'rounded-full ring-2 ring-background'
                 }
@@ -145,7 +146,7 @@ function ThreadRow({ thread: t, onOpen }: { thread: ThreadSummary; onOpen: (root
                   name={p.name}
                   src={p.avatar}
                   className="size-[18px]"
-                  fallbackClassName="text-tiny"
+                  fallbackClassName="bg-primary-subtle text-transparent"
                   decorative
                 />
               </span>
