@@ -34,14 +34,14 @@ test.describe('dragging a task to another column changes its status', () => {
     await owner.dispose();
   });
 
-  test('with a mouse, from To Do to In Review, and a click still opens the task', async ({ as }) => {
+  test('with a mouse, from To do to In review, and a click still opens the task', async ({ as }) => {
     const title = `Dragged by mouse ${stamp}`;
     const id = await make(title);
     const { page } = await as('alice');
     await openTasks(page, '?tab=board');
 
     const from = await card(page, title).boundingBox();
-    const to = await page.getByRole('region', { name: 'In Review' }).boundingBox();
+    const to = await page.getByRole('region', { name: 'In review' }).boundingBox();
     if (!from || !to) throw new Error('board not drawn');
     const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tasks/${id}`));
     await page.mouse.move(from.x + 40, from.y + 20);
@@ -49,11 +49,11 @@ test.describe('dragging a task to another column changes its status', () => {
     await page.mouse.move(from.x + 60, from.y + 30, { steps: 4 });
     // While it is held, the column under it says so.
     await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 12 });
-    await expect(page.getByRole('region', { name: 'In Review' })).toHaveAttribute('data-drop-over', '');
+    await expect(page.getByRole('region', { name: 'In review' })).toHaveAttribute('data-drop-over', '');
     await page.mouse.up();
 
     expect((await saved).ok()).toBe(true);
-    await expect(page.getByRole('region', { name: 'In Review' }).getByText(title)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'In review' }).getByText(title)).toBeVisible();
     expect(await statusOf(id)).toBe('in_review');
 
     // Picking a card up needs a few pixels of travel, so a plain click is a click.
@@ -73,7 +73,7 @@ test.describe('dragging a task to another column changes its status', () => {
     // What a screen reader hears, from here on.
     await expect(page.locator('[id^="DndLiveRegion"]')).toContainText(title);
     await page.keyboard.press('ArrowRight');
-    await expect(page.getByRole('region', { name: 'In Progress' })).toHaveAttribute('data-drop-over', '');
+    await expect(page.getByRole('region', { name: 'In progress' })).toHaveAttribute('data-drop-over', '');
     const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tasks/${id}`));
     await page.keyboard.press('Space');
     expect((await saved).ok()).toBe(true);

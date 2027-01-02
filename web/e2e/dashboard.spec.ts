@@ -57,11 +57,11 @@ test.describe('1. employee sees only their own work', () => {
     const { page } = await as('alice');
     await page.goto('/tasks?tab=scrum');
     await expect(page).toHaveURL(/\/tasks\/reports\?tab=scrum/);
-    await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('To do', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toHaveCount(0);
     for (const tab of ['person', 'history', 'contribution']) {
       await page.goto(`/tasks?tab=${tab}`);
-      await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('To do', { exact: true }).first()).toBeVisible();
       await expect(page.getByRole('tablist', { name: 'Reports' })).toHaveCount(0);
     }
   });
@@ -430,7 +430,7 @@ test.describe('7. board', () => {
     await expect(blockedColumn).toContainText(TASKS.aliceBlocked);
     await expect(blockedColumn.locator('span.tabular-nums').first()).toHaveText('1');
     const columns = page.locator('[data-board-column]');
-    await expect(columns).toHaveText([/To Do/, /In Progress/, /In Review/, /Blocked/, /Done/]);
+    await expect(columns).toHaveText([/To do/, /In progress/, /In review/, /Blocked/, /Done/]);
 
     const layout = page.getByRole('radiogroup', { name: 'Layout' });
     const board = layout.getByRole('radio', { name: 'board' });

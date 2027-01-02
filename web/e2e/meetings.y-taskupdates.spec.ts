@@ -214,7 +214,7 @@ test.describe('finding the task the number on Tasks is about', () => {
     await page.goto('/tasks?view=all&updated=1');
     const news = card(page, title).getByTestId('task-news');
     // What shows, then what a screen reader also hears.
-    await expect(news).toHaveText(/^Status: In Review/);
+    await expect(news).toHaveText(/^Status: In review/);
 
     const marked = readOf(page, task.id);
     await card(page, title).getByRole('link', { name: title }).click();

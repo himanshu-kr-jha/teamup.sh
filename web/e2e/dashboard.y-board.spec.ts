@@ -64,7 +64,7 @@ test.describe('where each person starts', () => {
     await expect(view(mia.page, /^My team/)).toHaveAttribute('aria-selected', 'true');
     // Grouped by person: a column per person on her teams.
     await expect(mia.page.getByRole('region', { name: 'Alice Archer' })).toBeVisible();
-    await expect(mia.page.getByRole('region', { name: 'To Do' })).toHaveCount(0);
+    await expect(mia.page.getByRole('region', { name: 'To do' })).toHaveCount(0);
   });
 
   test('a choice made, or the address, wins over the start', async ({ as }) => {
@@ -141,8 +141,8 @@ test.describe('the project filter', () => {
     await other.page.goto(`/tasks?view=all&projects=${KEY_B}`);
     await expect(card(other.page, T.inB)).toBeVisible();
     await expect(card(other.page, T.inA)).toHaveCount(0);
-    // In Progress counts only project B's.
-    await expect(other.page.getByRole('region', { name: 'In Progress' }).getByTestId('task-card')).toHaveCount(1);
+    // In progress counts only project B's.
+    await expect(other.page.getByRole('region', { name: 'In progress' }).getByTestId('task-card')).toHaveCount(1);
   });
 
   test('a task made while one project is ticked starts in it', async ({ as }) => {
@@ -358,7 +358,7 @@ test.describe('on a phone', () => {
     await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
     await page.getByRole('button', { name: /^Done/ }).click();
     await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
-    await page.getByRole('button', { name: /^To Do/ }).click();
+    await page.getByRole('button', { name: /^To do/ }).click();
     await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
   });
 });

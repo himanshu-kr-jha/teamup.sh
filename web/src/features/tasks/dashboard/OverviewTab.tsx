@@ -55,8 +55,8 @@ export function OverviewTab() {
 
 const COLUMNS: { key: keyof TaskCounts; label: string; phone?: string; warn?: boolean }[] = [
   // The board's names for the same things, so a count here is a column there.
-  { key: 'pending', label: 'To Do', phone: 'To do' },
-  { key: 'ongoing', label: 'In Progress', phone: 'Doing' },
+  { key: 'pending', label: 'To do', phone: 'To do' },
+  { key: 'ongoing', label: 'In progress', phone: 'Doing' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', phone: 'Late', warn: true },
   // The words that will not fit in a column on a phone.

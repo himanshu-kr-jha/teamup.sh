@@ -122,7 +122,7 @@ async function headCount(region: Locator): Promise<number> {
 
 /** Every wide column's header count is the number of cards drawn in it; an empty one is folded to a strip. */
 async function expectCountsMatchCards(page: Page) {
-  for (const name of ['To Do', 'In Progress', 'In Review', 'Blocked', 'Done']) {
+  for (const name of ['To do', 'In progress', 'In review', 'Blocked', 'Done']) {
     const region = column(page, name);
     await expect(async () => {
       const cards = await region.getByTestId('task-card').count();
@@ -155,7 +155,7 @@ test.describe('my tasks first on the board', () => {
     await openTasks(page, '?view=all');
     await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
 
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
     await expect(cardIn(todo, T.mine)).toBeVisible();
     await expect(todo.getByRole('separator').filter({ hasText: 'Everyone else' })).toHaveCount(1);
     await expect(async () => {
@@ -169,7 +169,7 @@ test.describe('my tasks first on the board', () => {
   test('your cards say why they are yours, in words', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
 
     await expect(cardIn(todo, T.mine).getByTestId('task-mine')).toHaveText(['Assigned to you']);
     await expect(cardIn(todo, T.followed).getByTestId('task-mine')).toHaveText(['Following']);
@@ -193,7 +193,7 @@ test.describe('my tasks first on the board', () => {
   test('your cards are striped and tinted, and nothing shifts', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
 
     const mine = await expectStripedAndTinted(cardIn(todo, T.mine), T.mine);
     await expectStripedAndTinted(cardIn(todo, T.followed), T.followed);
@@ -208,7 +208,7 @@ test.describe('my tasks first on the board', () => {
     test(`yours reads clearly in light and dark (${theme})`, async ({ as }) => {
       const { page } = await as('mia', { theme });
       await openBoard(page);
-      const todo = column(page, 'To Do');
+      const todo = column(page, 'To do');
       await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b).*$/);
 
       for (const title of [T.mine, T.followed]) {
@@ -234,7 +234,7 @@ test.describe('my tasks first on the board', () => {
   test('filters narrow both groups and keep yours first', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
 
     // A word in one of hers and one of Alice's: only those, hers first.
     await page.getByRole('textbox', { name: 'Search tasks' }).filter({ visible: true }).fill(word);
@@ -277,7 +277,7 @@ test.describe('my tasks first on the board', () => {
     await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'list' }).click();
     await expect(page.getByTestId('board-columns')).toHaveCount(0);
     // One row per task, in a section per status; in each, yours first.
-    const todo = page.getByTestId('task-list').locator('section', { has: page.getByRole('heading', { name: /^To Do/ }) });
+    const todo = page.getByTestId('task-list').locator('section', { has: page.getByRole('heading', { name: /^To do/ }) });
     await expect(async () => {
       const rows = await todo.evaluate((section) =>
         Array.from(section.querySelectorAll('[data-testid="task-row"], [role="separator"]')).map((el) =>
@@ -306,7 +306,7 @@ test.describe('my tasks first on the board', () => {
     await page.getByRole('combobox', { name: 'Group by' }).click();
     await page.getByRole('option', { name: 'Status' }).click();
     await page.keyboard.press('Escape');
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
     // Sam is not on Mia's teams.
     await expect(cardIn(todo, T.sams)).toHaveCount(0);
     await expect(cardIn(todo, T.followed)).toBeVisible();
@@ -320,7 +320,7 @@ test.describe('my tasks first on the board', () => {
   test('becoming yours moves a card up, and letting go moves it back', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
     await expect(cardIn(todo, T.handedToMia)).toBeVisible();
     expectYoursFirst(await entriesIn(todo), { yours: [T.mine], others: [T.handedToMia, T.followLater] });
 
@@ -360,16 +360,16 @@ test.describe('my tasks first on the board', () => {
   test('a card of yours keeps its look while dragged and lands among yours', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    await cardIn(column(page, 'To Do'), T.dragMe).scrollIntoViewIfNeeded();
-    const from = await cardIn(column(page, 'To Do'), T.dragMe).boundingBox();
-    const to = await column(page, 'In Progress').boundingBox();
+    await cardIn(column(page, 'To do'), T.dragMe).scrollIntoViewIfNeeded();
+    const from = await cardIn(column(page, 'To do'), T.dragMe).boundingBox();
+    const to = await column(page, 'In progress').boundingBox();
     if (!from || !to) throw new Error('board not drawn');
 
     await page.mouse.move(from.x + 40, from.y + 20);
     await page.mouse.down();
     await page.mouse.move(from.x + 60, from.y + 30, { steps: 4 });
     await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 12 });
-    await expect(column(page, 'In Progress')).toHaveAttribute('data-drop-over', '');
+    await expect(column(page, 'In progress')).toHaveAttribute('data-drop-over', '');
 
     // The preview under the pointer is the card that is not in a column.
     const preview = page
@@ -383,7 +383,7 @@ test.describe('my tasks first on the board', () => {
     await page.mouse.up();
     expect((await saved).ok()).toBe(true);
 
-    const inProgress = column(page, 'In Progress');
+    const inProgress = column(page, 'In progress');
     await expect(cardIn(inProgress, T.dragMe)).toBeVisible();
     await expect(async () => {
       expectYoursFirst(await entriesIn(inProgress), { yours: [T.dragMe], others: [] });
@@ -447,7 +447,7 @@ test.describe('my tasks first on the board', () => {
   test('the Everyone else divider sits evenly between the cards around it', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    const divider = column(page, 'To Do').getByRole('separator').filter({ hasText: 'Everyone else' });
+    const divider = column(page, 'To do').getByRole('separator').filter({ hasText: 'Everyone else' });
     await expect(divider).toHaveCount(1);
     const gaps = await divider.evaluate((el) => {
       const above = el.previousElementSibling!.getBoundingClientRect();
@@ -469,7 +469,7 @@ test.describe('my tasks first on the board', () => {
       // Overview is a click away, in the board's words.
       await page.getByRole('link', { name: 'Reports' }).click();
       await expect(page).toHaveURL(/\/tasks\/reports/);
-      await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('To do', { exact: true }).first()).toBeVisible();
     }
   });
 });
@@ -482,7 +482,7 @@ test.describe('my tasks first on a phone', () => {
     // Everything has no filters of its own, so no chips.
     await expect(page.getByTestId('filter-chip')).toHaveCount(0);
 
-    await expect(page.getByRole('button', { name: /^To Do/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^To do/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(cardIn(page, T.mine)).toBeVisible();
     const board = page.locator('body');
     await expect(async () => {
@@ -498,7 +498,7 @@ test.describe('my tasks first on a phone', () => {
     await page.screenshot({ path: 'test-results/mine-first-phone.png' });
 
     // Another column, ordered the same way.
-    await page.getByRole('button', { name: /^In Progress/ }).click();
+    await page.getByRole('button', { name: /^In progress/ }).click();
     await expect(cardIn(page, T.miaInProgress)).toBeVisible();
     await expect(async () => {
       const entries = await entriesIn(board);
@@ -507,7 +507,7 @@ test.describe('my tasks first on a phone', () => {
     }).toPass({ timeout: 15_000 });
 
     // Each pill counts its whole column, not only yours.
-    for (const name of ['To Do', 'In Progress', 'In Review', 'Blocked', 'Done']) {
+    for (const name of ['To do', 'In progress', 'In review', 'Blocked', 'Done']) {
       const pill = page.getByRole('button', { name: new RegExp(`^${name}`) });
       await pill.click();
       await expect(pill).toHaveAttribute('aria-pressed', 'true');

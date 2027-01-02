@@ -15,7 +15,7 @@ export function useHasNews(taskId: string): boolean {
 
 /**
  * What happened on a task since you last opened it, in a few words ("Pat
- * commented", "2 new · Status: In Review"), where a dot used to say only that
+ * commented", "2 new · Status: In review"), where a dot used to say only that
  * something had. The whole sentence is in the tooltip and for screen readers.
  */
 export function TaskNewsMark({ taskId, className }: { taskId: string; className?: string }) {

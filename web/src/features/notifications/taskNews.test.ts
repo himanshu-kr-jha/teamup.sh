@@ -29,7 +29,7 @@ describe('what a card says about its news', () => {
     expect(newsLabel(news({ type: 'task.mention', actorName: 'Pat' })).short).toBe('Pat mentioned you');
     expect(newsLabel(news({ type: 'task.mention' })).short).toBe('Mentioned you');
     expect(newsLabel(news({ type: 'task.added', actorName: 'Sam' })).short).toBe('Sam added you');
-    expect(newsLabel(news({ type: 'task.updated', fields: ['status'], status: 'in_review' })).short).toBe('Status: In Review');
+    expect(newsLabel(news({ type: 'task.updated', fields: ['status'], status: 'in_review' })).short).toBe('Status: In review');
     expect(newsLabel(news({ type: 'task.updated', fields: ['dueDate', 'status'], status: 'done' })).short).toBe('Status: Done');
     expect(newsLabel(news({ type: 'task.updated', fields: ['dueDate'] })).short).toBe('Due date changed');
     expect(newsLabel(news({ type: 'task.updated', fields: ['priority', 'title'], actorName: 'Pat' })).short).toBe('Pat updated it');

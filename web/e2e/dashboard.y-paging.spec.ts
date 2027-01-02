@@ -52,12 +52,12 @@ test.describe('task list paging', () => {
   test('a column shows 50 cards, counts all of them, and shows more on request', async ({ as }) => {
     const { page } = await as('owner');
     await searchBoard(page, word);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
     await expect(async () => expect(await headCount(todo)).toBe(MANY)).toPass({ timeout: 15_000 });
     await expect(todo.getByTestId('task-card')).toHaveCount(50);
     await expect(todo.getByTestId('task-card').filter({ hasText: oldest })).toHaveCount(0);
 
-    const more = todo.getByRole('button', { name: 'Show 5 more in To Do' });
+    const more = todo.getByRole('button', { name: 'Show 5 more in To do' });
     await expect(more).toBeVisible();
     await more.click();
     await expect(todo.getByTestId('task-card')).toHaveCount(MANY);
@@ -68,7 +68,7 @@ test.describe('task list paging', () => {
   test('search finds a card that is not loaded, by every word in any order', async ({ as }) => {
     const { page } = await as('owner');
     await searchBoard(page, `01 card ${word}`);
-    const todo = column(page, 'To Do');
+    const todo = column(page, 'To do');
     // A word matches the title or the key, so another of this run's cards
     // whose key holds "01" (TASK-101) is rightly found too.
     await expect(async () => {
@@ -82,12 +82,12 @@ test.describe('task list paging', () => {
   test('a card moved into a column whose cards are not all loaded stays in view', async ({ as }) => {
     const { page } = await as('owner');
     await searchBoard(page, word);
-    const todo = column(page, 'To Do');
-    await todo.getByRole('button', { name: 'Show 5 more in To Do' }).click();
+    const todo = column(page, 'To do');
+    await todo.getByRole('button', { name: 'Show 5 more in To do' }).click();
     const card = todo.getByTestId('task-card').filter({ hasText: oldest });
     await card.getByRole('button', { name: 'Task actions' }).click();
-    await page.getByRole('menuitem', { name: 'Move to In Progress' }).click();
-    const going = column(page, 'In Progress');
+    await page.getByRole('menuitem', { name: 'Move to In progress' }).click();
+    const going = column(page, 'In progress');
     await expect(going.getByTestId('task-card').filter({ hasText: oldest })).toBeVisible();
     await expect(async () => {
       expect(await headCount(todo)).toBe(MANY - 1);
