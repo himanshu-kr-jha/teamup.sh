@@ -1492,7 +1492,12 @@ export function ChatPage() {
             </div>
           ) : (
           <>
-          <header className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4">
+          <header
+            className={cn(
+              'flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4',
+              focusView && 'lg:pl-3'
+            )}
+          >
             <IconButton
               label="Back to conversations"
               className="lg:hidden max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-[1.375rem]"

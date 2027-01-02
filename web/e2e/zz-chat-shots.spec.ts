@@ -88,11 +88,13 @@ for (const width of WIDTHS) {
       await expect(page.getByRole('heading', { name: 'Chat', level: 1 })).toBeVisible();
       await shot(page, `list-${sfx}`, phone);
 
-      // Read as far as your own message, so what Alice and Pat wrote after it is new.
+      // Read as far as your own message, so what Alice and Pat wrote after it is new. After
+      // the last session's read marker, sent as its page closed, has landed.
+      await page.goto('/chat');
+      await page.waitForTimeout(1500);
       sql(
         `UPDATE channel_members SET last_read_at = (SELECT created_at FROM messages WHERE channel_id = '${s.room}' AND user_id = '${idOf('owner')}' AND reply_to IS NULL ORDER BY created_at DESC LIMIT 1) WHERE channel_id = '${s.room}' AND user_id = '${idOf('owner')}'`
       );
-      await page.goto('/chat');
       await page.goto(`/chat/${s.room}`);
       await expect(page.getByText('Ship today, fix the reconnect', { exact: false })).toBeVisible();
       await expect(page.getByTestId('task-card')).toBeVisible();
