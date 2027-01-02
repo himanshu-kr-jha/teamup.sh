@@ -9,7 +9,8 @@ import { plainText } from '@/shared/richText/format';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { lastReplyText } from './MessageRow';
 import { replyCountLabel } from './threads';
-import type { ThreadSummary } from './types';
+import { mailCardPreview } from '@/features/mail/mailLinks';
+import type { Message, ThreadSummary } from './types';
 
 /** As many threads as the server sends in one page when nothing says otherwise. */
 const PAGE = 30;
@@ -100,14 +101,26 @@ export function ThreadsPanel({
   );
 }
 
+/** Who wrote a message, as a row names them: a feed by its own name. */
+function authorOf(m: Message): string {
+  return (m.kind === 'bot' ? m.bot?.name : undefined) || m.userName || 'Somebody';
+}
+
+/** A message's words for a one-line preview, whatever kind it is; empty when it has none. */
+function previewOf(m: Message): string {
+  if (m.kind === 'mail_card') return mailCardPreview(m.content);
+  if (m.content?.trim()) return plainText(m.content);
+  if (m.card?.title) return m.card.title;
+  return '';
+}
+
 function ThreadRow({ thread: t, onOpen }: { thread: ThreadSummary; onOpen: (rootId: string) => void }) {
   const root = t.root;
-  const rootText = root.deletedAt ? 'This message was deleted' : plainText(root.content) || 'Sent a file';
+  const rootText = root.deletedAt ? 'This message was deleted' : previewOf(root) || 'Sent a file';
   const last = t.lastReply;
+  const lastWords = last && !last.deletedAt ? previewOf(last) : '';
   const lastText = last
-    ? last.deletedAt || !last.content
-      ? `${last.userName}: ${last.deletedAt ? 'deleted a reply' : 'sent a file'}`
-      : `${last.userName}: ${plainText(last.content)}`
+    ? `${authorOf(last)}: ${last.deletedAt ? 'deleted a reply' : lastWords || 'sent a file'}`
     : '';
   return (
     <li data-thread={root.id}>
@@ -118,8 +131,8 @@ function ThreadRow({ thread: t, onOpen }: { thread: ThreadSummary; onOpen: (root
         className="h-auto w-full flex-col items-stretch gap-1 rounded-none px-4 py-3 text-left font-normal focus-visible:ring-inset focus-visible:ring-offset-0"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <PersonAvatar userId={root.userId} name={root.userName} src={root.userAvatar} className="size-6" decorative />
-          <b className="truncate text-small font-semibold">{root.userName}</b>
+          <PersonAvatar userId={root.userId} name={authorOf(root)} src={root.userAvatar} className="size-6" decorative />
+          <b className="truncate text-small font-semibold">{authorOf(root)}</b>
           {t.unread > 0 && (
             <span
               data-thread-unread

@@ -105,4 +105,33 @@ describe('the threads panel', () => {
     expect(threads).toHaveBeenLastCalledWith('c1', { at: full[29].lastReplyAt, id: full[29].root.id });
     expect(host.querySelectorAll('[data-thread]').length).toBe(31);
   });
+  it('names a feed by its name and shows its card title, not an empty author or a blank line', async () => {
+    const card = { v: 1, kind: 'event', source: 'tekton', event: 'deploy.done', status: 'ok', alert: false, title: 'Deployed 2.14 to staging' };
+    threads.mockResolvedValue({
+      data: {
+        threads: [
+          summary('feed', {
+            root: { id: 'feed', channelId: 'c1', userId: '', userName: '', kind: 'bot', bot: { name: 'Tekton', feedId: 'f1' }, card, content: '', attachments: [], reactions: {}, createdAt: now },
+            lastReply: { id: 'feed-last', userId: '', userName: '', kind: 'bot', bot: { name: 'Tekton', feedId: 'f1' }, card: { ...card, title: 'Rolled back' }, content: '', createdAt: now },
+          }),
+        ],
+      },
+    });
+    const { host } = await panel();
+    const row = host.querySelector('[data-thread="feed"]');
+    expect(row?.textContent).toContain('Tekton');
+    expect(row?.textContent).toContain('Deployed 2.14 to staging');
+    expect(row?.textContent).toContain('Tekton: Rolled back');
+    expect(row?.textContent).not.toContain('Sent a file');
+  });
+
+  it('shows a shared mail as the mail, not its JSON', async () => {
+    const content = JSON.stringify({ subject: 'Invoice for December', from: 'billing@example.test' });
+    threads.mockResolvedValue({
+      data: { threads: [summary('mail', { root: { id: 'mail', channelId: 'c1', userId: 'u2', userName: 'Mia Kapoor', kind: 'mail_card', content, attachments: [], reactions: {}, createdAt: now } })] },
+    });
+    const { host } = await panel();
+    const row = host.querySelector('[data-thread="mail"]');
+    expect(row?.textContent).not.toContain('{');
+  });
 });
