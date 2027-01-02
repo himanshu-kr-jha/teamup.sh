@@ -242,6 +242,11 @@ export interface MeetingMinutes {
   pauses?: NotesPause[];
 }
 
+/** The Notes tab's view of a call's notes: the minutes' shape, or 'none' before any are taken. */
+export interface LiveNotes extends Omit<MeetingMinutes, 'status'> {
+  status: MeetingMinutes['status'] | 'none';
+}
+
 /** A stretch of a call when notes were off. No from: off from the start; no to: off to the end. */
 export interface NotesPause {
   from?: string;
@@ -294,6 +299,8 @@ export const notetakerApi = {
     llmBaseUrl: string;
   }) => api.put<NotetakerSettings>('/org/notetaker', data),
   minutes: (callId: string) => api.get<MeetingMinutes>(`/calls/${callId}/minutes`),
+  /** The running notes for the Notes tab in a call; status 'none' before any are taken. */
+  liveNotes: (callId: string) => api.get<LiveNotes>(`/calls/${callId}/live-notes`),
   /** Writes failed minutes again from the saved transcript; they arrive as after a call. */
   retry: (callId: string) => api.post<{ status: 'writing' }>(`/calls/${callId}/minutes/retry`),
   /** Meetings with notes, newest first: the caller's own, or every one for an administrator's `scope: 'all'`. */

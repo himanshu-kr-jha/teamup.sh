@@ -3,8 +3,7 @@ import { useIsSpeaking, useLocalParticipant, useParticipants } from '@livekit/co
 import type { Participant } from 'livekit-client';
 import { FileText, Globe, Info, LinkHorizontal, MessageSquare, MicOff, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
-import { notetakerApi, type MeetingMinutes } from '@/shared/api/client';
+import { notetakerApi } from '@/shared/api/client';
 import { readsNotes } from '@/shared/permissions';
 import { LIVE_NOTES_EVERY_MS, liveNotesNote } from './liveNotes';
 import { transcriptWithGaps } from './notetaker';
@@ -260,17 +259,10 @@ export function LiveNotesPanel({ chatUnread, onChat }: { chatUnread: number; onC
   const callId = panel?.callId ?? '';
   const { data, isPending } = useQuery({
     queryKey: ['live-notes', callId],
-    queryFn: async (): Promise<MeetingMinutes | null> => {
-      try {
-        return (await notetakerApi.minutes(callId)).data;
-      } catch (err) {
-        // No notes in this call (or none this person may read).
-        if (isAxiosError(err) && err.response?.status === 404) return null;
-        throw err;
-      }
-    },
+    queryFn: async () => (await notetakerApi.liveNotes(callId)).data,
     enabled: !!callId,
-    refetchInterval: (q) => (q.state.data && q.state.data.status !== 'taking' ? false : LIVE_NOTES_EVERY_MS),
+    // While notes are being taken, or may yet start; not once the minutes are on their way.
+    refetchInterval: (q) => (!q.state.data || q.state.data.status === 'taking' || q.state.data.status === 'none' ? LIVE_NOTES_EVERY_MS : false),
     retry: false,
   });
   if (!panel) return null;
@@ -281,7 +273,7 @@ export function LiveNotesPanel({ chatUnread, onChat }: { chatUnread: number; onC
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 text-small">
         {!isPending && (
           <p className="text-caption text-muted-foreground" data-testid="live-notes-state">
-            {liveNotesNote(data ? data.status : 'none', data?.transcript.length ?? 0)}
+            {liveNotesNote(data?.status ?? 'none', data?.transcript.length ?? 0)}
           </p>
         )}
         <ol className="flex flex-col gap-2.5" data-testid="live-notes-lines">

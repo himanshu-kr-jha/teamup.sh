@@ -90,8 +90,10 @@ test.describe('answering a meeting', () => {
     await answers.getByRole('button', { name: 'Maybe' }).click();
     await expect(box.getByTestId('event-going')).toHaveText('· 1 going, 1 maybe');
     await expect(answers.getByRole('button', { name: 'No' })).toBeEnabled();
-    await expect(alice.page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}`) }).first()).toContainText('1 going, 1 maybe');
     await alice.page.screenshot({ path: 'test-results/callsmeet-rsvp.png' });
+    // The meeting on the grid says so too, once the box is closed.
+    await alice.page.keyboard.press('Escape');
+    await expect(alice.page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}`) }).first()).toContainText('1 going, 1 maybe');
 
     // The organizer's Activity has both answers that were not Yes.
     await expect
