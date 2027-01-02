@@ -31,6 +31,8 @@ import { CallControls, CallShortcuts, CompactCallControls, ShareUnavailableNote 
 import { GuestAccess } from './GuestAccess';
 import { HandsInBar, HandsProvider, useHands } from './Hands';
 import { CallBar, LeaveCallButton, MoreItem } from './CallBar';
+import { CallLayoutDialog, ChangeLayoutButton } from './ChangeLayoutDialog';
+import { layoutSummary, useCallLayout } from './callLayout';
 import { CALL_SURFACE, controlClass } from './controlLook';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { forgetCallHands, tabStorage } from './handProofStore';
@@ -53,6 +55,7 @@ import {
   Maximize2,
   Minimize2,
   EllipsisVertical,
+  LayoutGrid,
   MoveDiagonal2,
   Pencil,
   PhoneOff,
@@ -1031,6 +1034,10 @@ function CallFrame({
                         Rename the call
                       </DropdownMenuItem>
                     )}
+                    <DropdownMenuItem onSelect={() => useCallLayout.getState().setDialogOpen(true)}>
+                      <LayoutGrid className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Change layout
+                    </DropdownMenuItem>
                     <AudioOnlyMenuItem />
                     {asControl && canReadLog && (
                       <DropdownMenuItem onSelect={() => setShowingLog(true)}>
@@ -1124,6 +1131,7 @@ function CallFrame({
                 {/* Audio only, rename and the like are under More options in the
                     bar. On a phone that is in More, with the link, the guests and the
                     log: its title bar holds only the name and the People button. */}
+                {!phone && <LayoutNote />}
                 {!phone && (
                   <span className="flex items-center gap-0.5">
                     <Button
@@ -1286,6 +1294,7 @@ function CallFrame({
       )}
 
         <CallLogDialog callId={callId} open={showingLog} onOpenChange={setShowingLog} live />
+        <CallLayoutDialog />
         {canRename && (
           <RenameCallDialog callId={callId} current={shownTitle} open={renaming} onOpenChange={setRenaming} />
         )}
@@ -1409,6 +1418,23 @@ function BigHeading({
   );
 }
 
+/** "Layout: Tiled, 16 tiles" in the title bar while you see the call other than Auto (CallGrid). */
+function LayoutNote() {
+  const layout = useCallLayout();
+  if (layout.mode === 'auto') return null;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-8 shrink-0 px-2 text-small font-normal text-muted-foreground hover:bg-call-hover hover:text-foreground"
+      onClick={() => layout.setDialogOpen(true)}
+      data-testid="layout-note"
+    >
+      Layout: {layoutSummary(layout)}
+    </Button>
+  );
+}
+
 /** The corner window is short of room; the full view can say what it is. */
 function compactCount(people: number, expanded: boolean) {
   return expanded ? `In a call \u00b7 ${people}` : `${people} in call`;
@@ -1476,6 +1502,9 @@ function CallTiles({
                   <RecordInMore callId={callId} />
                   <MoreItem label="Notes">
                     <NotesButton callId={callId} inMore />
+                  </MoreItem>
+                  <MoreItem label="Layout">
+                    <ChangeLayoutButton />
                   </MoreItem>
                   <MoreItem label="Options">{options}</MoreItem>
                 </>

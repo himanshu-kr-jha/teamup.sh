@@ -127,4 +127,53 @@ test.describe('the call, round one', () => {
     }
     await owner.dispose();
   });
+
+  test('Change layout: Tiled puts a shared screen among the tiles, Spotlight shows one, your own tile can go', async ({ as }) => {
+    test.setTimeout(180_000);
+    const owner = await apiAs('owner');
+    const call = await createCall(owner, `Layouts ${Date.now() % 1000}`, [idOf('alice'), idOf('max')]);
+    const alice = await as('alice');
+    const max = await as('max');
+    await joinCall(alice.page, call.id);
+    await joinCall(max.page, call.id);
+    await alice.page.getByRole('button', { name: 'Share your screen' }).click();
+    await expect(alice.page.getByTestId('presenting-card')).toBeVisible({ timeout: 20_000 });
+
+    const olivia = await as('owner', { theme: 'dark' });
+    const page = olivia.page;
+    await joinCall(page, call.id);
+    await expect(page.getByTestId('camera-strip')).toBeVisible({ timeout: 30_000 });
+
+    await bar(page).getByRole('button', { name: 'More call options' }).click();
+    await page.getByRole('menuitem', { name: 'Change layout' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Change layout' });
+    await expect(dialog.getByRole('radio', { name: /Auto/ })).toBeChecked();
+    expect(await dialog.evaluate((el) => el.classList.contains('call-surface'))).toBe(true);
+
+    // Tiled: the screen is a tile like the rest, and the title bar says so.
+    await dialog.getByRole('radio', { name: /Tiled/ }).check();
+    await expect(page.getByTestId('camera-strip')).toHaveCount(0);
+    await expect(page.getByTestId('screen-tile')).toBeVisible();
+    await expect(page.getByTestId('participant-tile')).toHaveCount(3);
+    await expect(page.getByTestId('layout-note')).toHaveText('Layout: Tiled, 16 tiles');
+
+    // Your own tile can go.
+    await dialog.getByRole('checkbox', { name: 'Show my own tile in the grid' }).uncheck();
+    await expect(page.getByTestId('participant-tile')).toHaveCount(2);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/layout-1280-dark.png` });
+
+    // Spotlight: the screen alone.
+    await dialog.getByRole('radio', { name: /Spotlight/ }).check();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('screen-tile')).toBeVisible();
+    await expect(page.getByTestId('camera-strip')).toHaveCount(0);
+    await expect(page.getByTestId('participant-tile')).toHaveCount(0);
+    await expect(page.getByTestId('layout-note')).toHaveText('Layout: Spotlight');
+
+    await page.getByRole('button', { name: 'Leave the call' }).click();
+    await olivia.context.close();
+    await owner.dispose();
+  });
 });

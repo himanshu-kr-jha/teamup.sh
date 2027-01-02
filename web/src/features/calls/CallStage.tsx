@@ -17,6 +17,7 @@ import { ChevronLeft, ChevronRight, LoaderCircle, MicOff, MonitorUp, NotebookPen
 import { useStartingBackground } from './background';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { usePeoplePanel } from './PeoplePanel';
+import { stageChoice, tilePeople, useCallLayout } from './callLayout';
 import { isNotetaker, useNotesPaused } from './notetaker';
 import { HandBadge, HandsStrip } from './Hands';
 import { SpeakingBars } from './SpeakingBars';
@@ -129,12 +130,32 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   const shares = tracks.filter((t) => t.source === Track.Source.ScreenShare);
   const cameras = tracks.filter((t) => t.source === Track.Source.Camera);
 
+  // How you chose to see the call (Change layout). The corner window has room
+  // for one way only.
+  const layout = useCallLayout();
+  const mode = compact ? 'auto' : layout.mode;
+  const lastSpeaker = useLastSpeaker();
+
   const shareOnStageKey = stageShare(shares.map(trackKey), chosenShare);
   const shareOnStage = shares.find((t) => trackKey(t) === shareOnStageKey) ?? null;
   const pinnedCamera = pinnedIdentity
     ? cameras.find((t) => t.participant.identity === pinnedIdentity) ?? null
     : null;
-  const stage = shareOnStage ?? pinnedCamera;
+  const speakerCamera = lastSpeaker ? cameras.find((t) => t.participant.identity === lastSpeaker) ?? null : null;
+  const stage = stageChoice(mode, { share: shareOnStage, pinned: pinnedCamera, speaker: speakerCamera, first: cameras[0] ?? null });
+
+  // Who gets a tile: less your own, or those without video, when you ask.
+  const tiled = compact
+    ? cameras
+    : tilePeople(
+        cameras.map((track) => ({
+          track,
+          self: track.participant.isLocal,
+          hasVideo: isTrackReference(track) && !track.publication.isMuted,
+          speaking: track.participant.isSpeaking,
+        })),
+        layout
+      ).map((t) => t.track);
 
   // A pin on somebody who has left means nothing.
   useEffect(() => {
@@ -155,9 +176,11 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   if (!stage) {
     return (
       <TileGrid
-        cameras={cameras}
+        // Tiled: a shared screen is one of the tiles.
+        cameras={mode === 'tiled' ? [...shares, ...tiled] : tiled}
         callId={callId}
         compact={compact}
+        maxTiles={layout.maxTiles}
         onPin={(identity) => setPinnedIdentity(identity)}
       />
     );
@@ -174,8 +197,9 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
     );
   }
 
-  const otherShares = shares.filter((t) => t !== stage);
-  const otherCameras = cameras.filter((t) => stageIsShare || t.participant.identity !== stage.participant.identity);
+  // Spotlight: the stage and nothing beside it.
+  const otherShares = mode === 'spotlight' ? [] : shares.filter((t) => t !== stage);
+  const otherCameras = mode === 'spotlight' ? [] : tiled.filter((t) => stageIsShare || t.participant.identity !== stage.participant.identity);
 
   return (
     <div className="flex h-full flex-col gap-3 px-3 py-2 sm:px-5 lg:flex-row">
@@ -187,8 +211,8 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
           pinned
           presenting={stageIsShare}
           // A shared screen is not something to unpin; it stops when the person
-          // stops sharing.
-          onTogglePin={stageIsShare ? undefined : () => setPinnedIdentity(null)}
+          // stops sharing. Nor is the speaker Spotlight and Sidebar put there.
+          onTogglePin={stageIsShare || stage !== pinnedCamera ? undefined : () => setPinnedIdentity(null)}
         />
       </div>
 
@@ -244,10 +268,13 @@ function TileGrid({
   cameras,
   callId,
   compact,
+  maxTiles = MAX_TILES_PER_PAGE,
   onPin,
 }: {
   cameras: TrackReferenceOrPlaceholder[];
   callId: string;
+  /** The most tiles a laptop shows at once (Change layout). */
+  maxTiles?: number;
   compact: boolean;
   onPin: (identity: string) => void;
 }) {
@@ -256,12 +283,12 @@ function TileGrid({
   const people = usePeoplePanel();
   // On a laptop with more people than fit, the last tile is "23 others", which
   // opens the people list (CallGrid), in place of pages.
-  const others = !compact && !phone && !!people && cameras.length > MAX_TILES_PER_PAGE;
-  const pageSize = compact ? MAX_TILES_COMPACT : phone ? MAX_TILES_PHONE : others ? MAX_TILES_PER_PAGE - 1 : MAX_TILES_PER_PAGE;
+  const others = !compact && !phone && !!people && cameras.length > maxTiles;
+  const pageSize = compact ? MAX_TILES_COMPACT : phone ? MAX_TILES_PHONE : others ? maxTiles - 1 : maxTiles;
   // A phone pages with a swipe across the people (PhoneCallGrid).
   const swipeFrom = useRef<number | null>(null);
 
-  const identities = cameras.map((t) => t.participant.identity);
+  const identities = cameras.map(tileId);
   const [storedOrder, setStoredOrder] = useState<string[]>(identities);
   const order = reconcileOrder(storedOrder, identities);
 
@@ -279,7 +306,7 @@ function TileGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speakersKey, orderKey, page, pageSize, phone]);
 
-  const byIdentity = useMemo(() => new Map(cameras.map((t) => [t.participant.identity, t])), [cameras]);
+  const byIdentity = useMemo(() => new Map(cameras.map((t) => [tileId(t), t])), [cameras]);
   const visible = pageOf(order, page, pageSize)
     .map((identity) => byIdentity.get(identity))
     .filter((t): t is TrackReferenceOrPlaceholder => !!t);
@@ -316,7 +343,10 @@ function TileGrid({
                   callId={callId}
                   compact={small}
                   pinned={false}
-                  onTogglePin={compact || order.length < 2 ? undefined : () => onPin(track.participant.identity)}
+                  presenting={track.source === Track.Source.ScreenShare}
+                  onTogglePin={
+                    compact || order.length < 2 || track.source === Track.Source.ScreenShare ? undefined : () => onPin(track.participant.identity)
+                  }
                 />
               </div>
             ))}
@@ -632,6 +662,22 @@ function ParticipantPanel({
 
 function trackKey(track: TrackReferenceOrPlaceholder) {
   return `${track.participant.identity}-${track.source}-${track.publication?.trackSid ?? 'none'}`;
+}
+
+/** A tile's own key in the grid: a person's camera, or their shared screen beside it. */
+function tileId(track: TrackReferenceOrPlaceholder) {
+  return track.source === Track.Source.ScreenShare ? `${track.participant.identity}#screen` : track.participant.identity;
+}
+
+/** Who spoke last, somebody else before you, kept while everyone is quiet. */
+function useLastSpeaker(): string | null {
+  const speakers = useSpeakingParticipants();
+  const now = (speakers.find((p) => !p.isLocal) ?? speakers[0])?.identity ?? null;
+  const [last, setLast] = useState<string | null>(null);
+  useEffect(() => {
+    if (now) setLast(now);
+  }, [now]);
+  return now ?? last;
 }
 
 function nameOf(track: TrackReferenceOrPlaceholder) {
