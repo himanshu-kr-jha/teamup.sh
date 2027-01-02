@@ -613,12 +613,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       {view && !missing && !failed && !alone && items.length > 0 && (
         <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 lg:hidden">
           <label className="relative -ml-2 flex items-center">
-            <ArrowUpDown className="pointer-events-none absolute left-2 size-4 text-muted-foreground" aria-hidden="true" />
+            <ArrowUpDown className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden="true" />
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as DriveSort)}
               aria-label="Sort by"
-              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pl-8 pr-2 text-body font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pl-8 pr-2 text-small font-semibold text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {SORTS.map((s) => (
                 <option key={s.value} value={s.value}>

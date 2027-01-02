@@ -739,8 +739,9 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     >
       <Send aria-hidden="true" />
       Send
-      {/* The key that sends, said on the button on a laptop (MailCompose board). */}
-      {laptop && (
+      {/* The key that sends, said on the button on a laptop (MailCompose board), where the window is wide enough
+          for it and all the tools beside it. */}
+      {laptop && shown === 'expanded' && (
         <span aria-hidden="true" className="ml-1 hidden text-caption font-normal opacity-70 xl:inline">
           {IS_MAC ? '⌘ Enter' : 'Ctrl+Enter'}
         </span>
@@ -815,7 +816,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       {notes}
       <div className="flex shrink-0 items-center gap-0.5 border-t border-border bg-card px-2 py-2">
         {sendButton}
-        <div className="flex min-w-0 flex-1 items-center pl-1">
+        {/* Scrolls rather than run under Attach when the window is narrow. */}
+        <div className="flex min-w-0 flex-1 items-center overflow-x-auto pl-1 [scrollbar-width:none]">
           <FormatBar editor={editor} className="min-w-0 flex-1" />
         </div>
         {tools}
